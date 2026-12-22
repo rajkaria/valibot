@@ -307,6 +307,33 @@ export function convertSchema(
     case 'strict_tuple': {
       jsonSchema.type = 'array';
 
+      // Avoid emitting empty items, prefixItems, or anyOf arrays for empty tuples
+      if (!valibotSchema.items.length) {
+        if (valibotSchema.type === 'tuple_with_rest') {
+          jsonSchema.items = convertSchema(
+            {},
+            valibotSchema.rest as SchemaOrPipe,
+            config,
+            context
+          );
+        } else if (config?.target === 'openapi-3.0') {
+          jsonSchema.items = {};
+          if (
+            valibotSchema.type === 'strict_tuple' ||
+            valibotSchema.type === 'tuple'
+          ) {
+            jsonSchema.maxItems = 0;
+          }
+        } else if (valibotSchema.type === 'strict_tuple') {
+          if (config?.target === 'draft-2020-12') {
+            jsonSchema.items = false;
+          } else {
+            jsonSchema.maxItems = 0;
+          }
+        }
+        break;
+      }
+
       // Get minimum number of items
       // Hint: Optional items at the end of a tuple can be omitted
       let minItems = valibotSchema.items.length;
@@ -317,7 +344,6 @@ export function convertSchema(
       ) {
         minItems--;
       }
-
       // If target is OpenAPI 3.0
       if (config?.target === 'openapi-3.0') {
         // Uses anyOf pattern with minItems/maxItems
