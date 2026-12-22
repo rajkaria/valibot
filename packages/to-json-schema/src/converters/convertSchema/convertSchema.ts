@@ -457,6 +457,10 @@ export function convertSchema(
           delete propertyNames.enum;
           propertyNames.not = {};
         }
+        if (keySchema.type === 'picklist' && !propertyNames.type) {
+          // Empty picklists are impossible, but their keys are still strings.
+          propertyNames.type = 'string';
+        }
         jsonSchema.propertyNames = propertyNames;
       }
 
@@ -560,6 +564,11 @@ export function convertSchema(
     case 'enum':
     case 'picklist': {
       const options = valibotSchema.options;
+      if (!options.length) {
+        // An empty enum is invalid, so reject every value with "not".
+        jsonSchema.not = {};
+        break;
+      }
       if (
         !options.every(
           (option) =>
