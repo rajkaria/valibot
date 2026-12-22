@@ -1217,6 +1217,129 @@ describe('convertAction', () => {
     });
   });
 
+  test('should preserve an existing multiple of restriction', () => {
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2 },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [{ multipleOf: 3 }],
+    });
+  });
+
+  test('should preserve existing all of restrictions for multiple of', () => {
+    const allOf = [{ minimum: 0 }, false];
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [{ minimum: 0 }, false, { multipleOf: 3 }],
+    });
+    expect(allOf).toStrictEqual([{ minimum: 0 }, false]);
+  });
+
+  test('should keep identical multiple of restrictions compact', () => {
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 5 },
+        v.multipleOf<number, 5>(5),
+        undefined
+      )
+    ).toStrictEqual({ type: 'number', multipleOf: 5 });
+  });
+
+  test('should keep repeated all of multiple of restrictions compact', () => {
+    const allOf = [{ minimum: 0 }, false, { multipleOf: 3 }];
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({ type: 'number', multipleOf: 2, allOf });
+    expect(allOf).toStrictEqual([{ minimum: 0 }, false, { multipleOf: 3 }]);
+  });
+
+  test('should not deduplicate multiple of beside a reference', () => {
+    const reference = { $ref: '#/$defs/number', multipleOf: 3 };
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf: [reference] },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [reference, { multipleOf: 3 }],
+    });
+  });
+
+  test('should throw error for multiple of action with invalid requirement', () => {
+    const error =
+      'The requirement of the "multiple_of" action must be a finite positive number.';
+    for (const requirement of [0, -0, -2, NaN, Infinity, -Infinity]) {
+      expect(() =>
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          undefined
+        )
+      ).toThrowError(error);
+      expect(() =>
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          { errorMode: 'throw' }
+        )
+      ).toThrowError(error);
+    }
+    expect(() =>
+      // @ts-expect-error
+      convertAction({}, v.multipleOf(2n), undefined)
+    ).toThrowError(error);
+  });
+
+  test('should warn error for multiple of action with invalid requirement', () => {
+    const error =
+      'The requirement of the "multiple_of" action must be a finite positive number.';
+    for (const requirement of [0, -2, NaN, Infinity]) {
+      vi.mocked(console.warn).mockClear();
+      expect(
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          { errorMode: 'warn' }
+        )
+      ).toStrictEqual({ type: 'number' });
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(error);
+    }
+  });
+
+  test('should ignore error for multiple of action with invalid requirement', () => {
+    for (const requirement of [0, -2, NaN, Infinity]) {
+      expect(
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          { errorMode: 'ignore' }
+        )
+      ).toStrictEqual({ type: 'number' });
+    }
+    expect(
+      // @ts-expect-error
+      convertAction({}, v.multipleOf(2n), { errorMode: 'ignore' })
+    ).toStrictEqual({});
+  });
   test('should convert non empty action for strings', () => {
     expect(
       convertAction({ type: 'string' }, v.nonEmpty(), undefined)
