@@ -4,7 +4,12 @@ import type {
   ConversionContext,
   JsonSchema,
 } from '../../types/index.ts';
-import { addError, handleError, isJsonConstValue } from '../../utils/index.ts';
+import {
+  addError,
+  getJsonDefault,
+  handleError,
+  isJsonConstValue,
+} from '../../utils/index.ts';
 import { convertAction } from '../convertAction/index.ts';
 
 /**
@@ -773,10 +778,14 @@ export function convertSchema(
 
       // Add default value to JSON Schema, if available
       if (valibotSchema.default !== undefined) {
-        jsonSchema.default =
-          typeof valibotSchema.default === 'function'
-            ? valibotSchema.default()
-            : valibotSchema.default;
+        const defaultValue = getJsonDefault(valibotSchema, config);
+        if (defaultValue !== undefined) {
+          jsonSchema.default = defaultValue;
+        } else {
+          // Hint: The default value of the wrapped schema does not apply if it
+          // is overridden, even if the new default value cannot be converted
+          delete jsonSchema.default;
+        }
       }
 
       break;
@@ -795,10 +804,14 @@ export function convertSchema(
 
       // Add default value to JSON Schema, if available
       if (valibotSchema.default !== undefined) {
-        jsonSchema.default =
-          typeof valibotSchema.default === 'function'
-            ? valibotSchema.default()
-            : valibotSchema.default;
+        const defaultValue = getJsonDefault(valibotSchema, config);
+        if (defaultValue !== undefined) {
+          jsonSchema.default = defaultValue;
+        } else {
+          // Hint: The default value of the wrapped schema does not apply if it
+          // is overridden, even if the new default value cannot be converted
+          delete jsonSchema.default;
+        }
       }
 
       break;
