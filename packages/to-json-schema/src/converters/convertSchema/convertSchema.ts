@@ -97,6 +97,9 @@ type Schema =
       v.ErrorMessage<v.ArrayIssue> | undefined
     >
   | v.NeverSchema<v.ErrorMessage<v.NeverIssue> | undefined>
+  | v.RecursiveSchema
+  | v.MutualRecursiveSchema
+  | v.Ref<string | undefined>
   | v.LazySchema<v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>>;
 
 /**
@@ -135,6 +138,45 @@ function getDefinitionRef(referenceId: string): string {
 }
 
 /**
+ * Returns whether a schema matches every value, such as `{}` or an `anyOf` that contains one.
+ *
+ * @param schema The schema to check.
+ *
+ * @returns Whether the schema matches every value.
+ */
+function matchesEveryValue(schema: unknown): boolean {
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) {
+    return false;
+  }
+  const entries = Object.entries(schema);
+  if (entries.length === 0) {
+    return true;
+  }
+  return (
+    entries.length === 1 &&
+    entries[0][0] === 'anyOf' &&
+    Array.isArray(entries[0][1]) &&
+    entries[0][1].some(matchesEveryValue)
+  );
+}
+
+/**
+ * Returns whether a schema rejects every value, such as `{ not: {} }` or an empty
+ * picklist piped into `notValue`, which becomes `{ not: { anyOf: [{}, ...] } }`.
+ *
+ * @param schema The schema to check.
+ *
+ * @returns Whether the schema rejects every value.
+ */
+function isImpossibleSchema(schema: JsonSchema): boolean {
+  return (
+    (schema.enum === undefined ||
+      (Array.isArray(schema.enum) && schema.enum.length === 0)) &&
+    matchesEveryValue(schema.not)
+  );
+}
+
+/**
  * Converts any supported Valibot schema to the JSON Schema format.
  *
  * @param jsonSchema The JSON Schema object.
@@ -154,8 +196,14 @@ export function convertSchema(
 ): JsonSchema {
   if (!skipRef) {
     // If schema is in reference map use reference and skip conversion
-    const referenceId = context.referenceMap.get(valibotSchema);
-    if (referenceId) {
+    const referenceId =
+      context.referenceMap.get(valibotSchema) ??
+      ('wrapped' in valibotSchema &&
+      (valibotSchema.type === 'recursive' ||
+        valibotSchema.type === 'mutualRecursive')
+        ? context.referenceMap.get(valibotSchema.wrapped)
+        : undefined);
+    if (referenceId !== undefined) {
       jsonSchema.$ref = getDefinitionRef(referenceId);
       if (config?.overrideRef) {
         const refOverride = config.overrideRef({
@@ -249,6 +297,19 @@ export function convertSchema(
         // @ts-expect-error
         jsonSchema = convertAction(jsonSchema, valibotPipeItem, config);
       }
+    }
+
+    // Preserve pipeline constraints when reference siblings are ignored.
+    if (
+      config?.target !== 'draft-2020-12' &&
+      jsonSchema.$ref !== undefined &&
+      Object.keys(jsonSchema).length > 1
+    ) {
+      const { $ref, ...constraints } = jsonSchema;
+      return {
+        ...constraints,
+        allOf: [{ $ref }, ...(constraints.allOf ?? [])],
+      };
     }
 
     // Return converted JSON Schema
@@ -482,8 +543,26 @@ export function convertSchema(
           config,
           context
         );
-        Object.assign(jsonSchema, innerSchema);
-        jsonSchema.nullable = true;
+        // `{ not: {} }` rejects every value, including null, and `nullable` has no
+        // effect without a type, so allow only null explicitly.
+        if (isImpossibleSchema(innerSchema)) {
+          // Keep annotations, but drop `not` and other constraints that reject null.
+          for (const key of [
+            'description',
+            'title',
+            'examples',
+            'default',
+          ] as const) {
+            if (key in innerSchema) {
+              jsonSchema[key] = innerSchema[key] as never;
+            }
+          }
+          jsonSchema.enum = [null];
+          jsonSchema.nullable = true;
+        } else {
+          Object.assign(jsonSchema, innerSchema);
+          jsonSchema.nullable = true;
+        }
 
         // Otherwise, use union of wrapped schema and null
       } else {
@@ -551,6 +630,10 @@ export function convertSchema(
     case 'enum':
     case 'picklist': {
       const options = valibotSchema.options;
+      if (options.length === 0) {
+        jsonSchema.not = {};
+        break;
+      }
       if (
         !options.every(
           (option) =>
@@ -594,6 +677,81 @@ export function convertSchema(
       jsonSchema.allOf = valibotSchema.options.map((option) =>
         convertSchema({}, option as SchemaOrPipe, config, context)
       );
+      break;
+    }
+
+    case 'ref':
+    case 'mutualRecursive':
+    case 'recursive': {
+      const recursiveSchema = valibotSchema;
+      const wrapped = (
+        recursiveSchema.type === 'ref'
+          ? recursiveSchema.name === undefined
+            ? recursiveSchema.owner.definition
+            : (
+                recursiveSchema.owner.definition as Record<
+                  string,
+                  v.GenericSchema | v.GenericSchemaAsync
+                >
+              )[recursiveSchema.name]
+          : recursiveSchema.wrapped
+      ) as SchemaOrPipe;
+
+      // Reuse a registered target without expanding its references again.
+      if (recursiveSchema.type === 'ref') {
+        const referenceId = context.referenceMap.get(wrapped);
+        if (referenceId !== undefined) {
+          context.referenceMap.set(recursiveSchema, referenceId);
+          return convertSchema(jsonSchema, recursiveSchema, config, context);
+        }
+      }
+
+      // Get reference ID of recursive Valibot schema
+      let referenceId =
+        context.referenceMap.get(recursiveSchema) ??
+        context.referenceMap.get(wrapped);
+
+      // Add recursive Valibot schema to reference map, if necessary
+      if (referenceId === undefined) {
+        referenceId = context.referenceMap.createId(context.definitions);
+        context.referenceMap.set(recursiveSchema, referenceId);
+      }
+      context.referenceMap.set(wrapped, referenceId);
+
+      // Add recursive Valibot schema to definitions, if necessary
+      if (
+        !Object.prototype.hasOwnProperty.call(context.definitions, referenceId)
+      ) {
+        Object.defineProperty(context.definitions, referenceId, {
+          value: convertSchema({}, wrapped, config, context, true),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+
+      // Return definition directly, if reference is skipped
+      if (skipRef) {
+        Object.assign(jsonSchema, context.definitions[referenceId]);
+
+        // Otherwise, add reference to JSON Schema object
+      } else {
+        jsonSchema.$ref = getDefinitionRef(referenceId);
+
+        // Override reference, if necessary
+        if (config?.overrideRef) {
+          const refOverride = config.overrideRef({
+            ...context,
+            referenceId,
+            valibotSchema: recursiveSchema,
+            jsonSchema,
+          });
+          if (refOverride) {
+            jsonSchema.$ref = refOverride;
+          }
+        }
+      }
+
       break;
     }
 
