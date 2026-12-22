@@ -8,6 +8,7 @@ All notable changes to the library will be documented in this file.
 - Fix `isoDateTime` and `isoTime` actions to convert to a `pattern` instead of the `date-time` and `time` formats, which require seconds and a time zone (pull request #1792)
 - Add support for `rfcTime` action (pull request #1832)
 - Fix `multipleOf` action to require a finite positive number and skip invalid requirements in `warn` and `ignore` error modes (pull request #1858)
+- Add support for multiple `pattern` constraints in string pipelines by grouping them in `allOf` (pull request #1852)
 
 ## v1.8.1 (December 04, 2026)
 
