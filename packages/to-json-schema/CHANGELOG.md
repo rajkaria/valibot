@@ -9,6 +9,7 @@ All notable changes to the library will be documented in this file.
 - Add support for `rfcTime` action (pull request #1832)
 - Add support for multiple `pattern` constraints in string pipelines by grouping them in `allOf` (pull request #1852)
 - Fix empty `required` array of object schemas for `openapi-3.0` target by omitting it (pull request #1860)
+- Fix `typeMode: 'input'` to stop the conversion before `filterItems`, `normalize`, `toCamelCase`, `toKebabCase`, `toLowerCase`, `toMaxValue`, `toMinValue`, `toPascalCase`, `toSnakeCase`, `toUpperCase`, `trim`, `trimEnd` and `trimStart` actions (pull request #1857)
 
 ## v1.8.1 (December 04, 2026)
 
