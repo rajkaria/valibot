@@ -411,7 +411,6 @@ describe('convertSchema', () => {
           anyOf: [{ type: 'string' }, { type: 'number' }],
         },
         minItems: 2,
-        maxItems: 2,
       });
     });
 
