@@ -812,32 +812,44 @@ export function convertSchema(
     }
 
     case 'union': {
-      jsonSchema.anyOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
+      if (valibotSchema.options.length) {
+        jsonSchema.anyOf = valibotSchema.options.map((option) =>
+          convertSchema({}, option as SchemaOrPipe, config, context)
+        );
+      } else {
+        jsonSchema.not = {};
+      }
       break;
     }
 
     case 'variant': {
-      const options = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
-      // Hint: oneOf rejects a value that matches more than one option. A
-      // variant accepts the first matching option, so overlapping
-      // discriminators have to be written as anyOf. Disjoint discriminators
-      // stay oneOf, because a value can match only one option.
-      if (variantOptionsOverlap(valibotSchema.key, valibotSchema.options)) {
-        jsonSchema.anyOf = options;
+      if (valibotSchema.options.length) {
+        const options = valibotSchema.options.map((option) =>
+          convertSchema({}, option as SchemaOrPipe, config, context)
+        );
+        // Hint: oneOf rejects a value that matches more than one option. A
+        // variant accepts the first matching option, so overlapping
+        // discriminators have to be written as anyOf. Disjoint discriminators
+        // stay oneOf, because a value can match only one option.
+        if (variantOptionsOverlap(valibotSchema.key, valibotSchema.options)) {
+          jsonSchema.anyOf = options;
+        } else {
+          jsonSchema.oneOf = options;
+        }
       } else {
-        jsonSchema.oneOf = options;
+        jsonSchema.not = {};
       }
       break;
     }
 
     case 'intersect': {
-      jsonSchema.allOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
+      if (valibotSchema.options.length) {
+        jsonSchema.allOf = valibotSchema.options.map((option) =>
+          convertSchema({}, option as SchemaOrPipe, config, context)
+        );
+      } else {
+        jsonSchema.not = {};
+      }
       break;
     }
 
