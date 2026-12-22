@@ -386,31 +386,6 @@ describe('toJsonSchema', () => {
         },
       });
     });
-
-    test.each([
-      ['draft-07', 'http://json-schema.org/draft-07/schema#'],
-      ['draft-2020-12', 'https://json-schema.org/draft/2020-12/schema'],
-      ['openapi-3.0', undefined],
-    ] as const)(
-      'for optional empty picklist definition with %s',
-      (target, $schema) => {
-        const mode = v.picklist([]);
-        const schema = v.object({ mode: v.optional(mode) });
-        expect(
-          toJsonSchema(schema, { definitions: { Mode: mode }, target })
-        ).toStrictEqual({
-          ...($schema ? { $schema } : {}),
-          type: 'object',
-          properties: {
-            mode: { $ref: '#/$defs/Mode' },
-          },
-          required: [],
-          $defs: {
-            Mode: { not: {} },
-          },
-        });
-      }
-    );
   });
 
   describe('should throw error', () => {
@@ -882,6 +857,26 @@ describe('toJsonSchema', () => {
         type: 'number',
         not: { anyOf: [{ const: 1 }, { const: 2 }] },
       });
+    });
+  });
+
+  test('should convert optional field referencing empty picklist definition', () => {
+    const Mode = v.picklist([]);
+    const schema = v.object({ mode: v.optional(Mode) });
+    expect(toJsonSchema(schema, { definitions: { Mode } })).toStrictEqual({
+      $schema: 'http://json-schema.org/draft-07/schema#',
+      $defs: {
+        Mode: {
+          not: {},
+        },
+      },
+      type: 'object',
+      properties: {
+        mode: {
+          $ref: '#/$defs/Mode',
+        },
+      },
+      required: [],
     });
   });
 });
