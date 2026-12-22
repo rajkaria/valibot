@@ -20,6 +20,7 @@ All notable changes to the library will be documented in this file.
 - Fix `cache` and `cacheAsync` methods to distinguish `0` and `-0` in cache keys (pull request #1779)
 - Fix `getTitle` and `getDescription` methods to return the last value of the highest level when sibling pipelines are nested at different depths (pull request #1814)
 - Fix declaration emit error TS4023 for inferred types of `object`, `record` and `variant` schemas by changing the internal `OptionalEntryShape`, `ReadonlyActionShape`, `VariantObjectOption`, `VariantObjectOptionAsync`, `VariantOptionSchema` and `VariantOptionSchemaAsync` types to type aliases (pull request #1820)
+- Fix `intersect` and `intersectAsync` schemas to merge `Map` and `Set` outputs instead of rejecting valid inputs (pull request #1866)
 
 ## v1.6.0 (December 04, 2026)
 
