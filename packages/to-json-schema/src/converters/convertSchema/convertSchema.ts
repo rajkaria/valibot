@@ -4,7 +4,12 @@ import type {
   ConversionContext,
   JsonSchema,
 } from '../../types/index.ts';
-import { addError, handleError, isJsonConstValue } from '../../utils/index.ts';
+import {
+  addError,
+  getJsonDefault,
+  handleError,
+  isJsonConstValue,
+} from '../../utils/index.ts';
 import { convertAction } from '../convertAction/index.ts';
 
 /**
@@ -499,23 +504,36 @@ export function convertSchema(
 
         // Otherwise, use union of wrapped schema and null
       } else {
+        const wrappedSchema = convertSchema(
+          {},
+          valibotSchema.wrapped as SchemaOrPipe,
+          config,
+          context
+        );
+        // Hint: The default value of the wrapped schema does not apply if it
+        // is overridden, so we remove it to not emit two default values
+        if (valibotSchema.default !== undefined) {
+          delete wrappedSchema.default;
+        }
         jsonSchema.anyOf = [
-          convertSchema(
-            {},
-            valibotSchema.wrapped as SchemaOrPipe,
-            config,
-            context
-          ),
+          ...(wrappedSchema.anyOf !== undefined &&
+          Object.keys(wrappedSchema).length === 1
+            ? wrappedSchema.anyOf
+            : [wrappedSchema]),
           { type: 'null' },
         ];
       }
 
       // Add default value to JSON Schema, if available
       if (valibotSchema.default !== undefined) {
-        jsonSchema.default =
-          typeof valibotSchema.default === 'function'
-            ? valibotSchema.default()
-            : valibotSchema.default;
+        const defaultValue = getJsonDefault(valibotSchema, config);
+        if (defaultValue !== undefined) {
+          jsonSchema.default = defaultValue;
+        } else {
+          // Hint: The default value of the wrapped schema does not apply if it
+          // is overridden, even if the new default value cannot be converted
+          delete jsonSchema.default;
+        }
       }
 
       break;
@@ -534,10 +552,14 @@ export function convertSchema(
 
       // Add default value to JSON Schema, if available
       if (valibotSchema.default !== undefined) {
-        jsonSchema.default =
-          typeof valibotSchema.default === 'function'
-            ? valibotSchema.default()
-            : valibotSchema.default;
+        const defaultValue = getJsonDefault(valibotSchema, config);
+        if (defaultValue !== undefined) {
+          jsonSchema.default = defaultValue;
+        } else {
+          // Hint: The default value of the wrapped schema does not apply if it
+          // is overridden, even if the new default value cannot be converted
+          delete jsonSchema.default;
+        }
       }
 
       break;
@@ -594,9 +616,18 @@ export function convertSchema(
     }
 
     case 'union': {
-      jsonSchema.anyOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
+      jsonSchema.anyOf = valibotSchema.options.flatMap((option) => {
+        const optionSchema = convertSchema(
+          {},
+          option as SchemaOrPipe,
+          config,
+          context
+        );
+        return optionSchema.anyOf !== undefined &&
+          Object.keys(optionSchema).length === 1
+          ? optionSchema.anyOf
+          : optionSchema;
+      });
       break;
     }
 
@@ -608,9 +639,18 @@ export function convertSchema(
     }
 
     case 'intersect': {
-      jsonSchema.allOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
+      jsonSchema.allOf = valibotSchema.options.flatMap((option) => {
+        const optionSchema = convertSchema(
+          {},
+          option as SchemaOrPipe,
+          config,
+          context
+        );
+        return optionSchema.allOf !== undefined &&
+          Object.keys(optionSchema).length === 1
+          ? optionSchema.allOf
+          : optionSchema;
+      });
       break;
     }
 
