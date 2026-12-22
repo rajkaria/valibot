@@ -294,6 +294,22 @@ function setFormat(
 }
 
 /**
+ * Returns whether the schema is the impossible schema `{ not: {} }`.
+ *
+ * @param jsonSchema The JSON Schema object.
+ *
+ * @returns Whether the schema rejects every value.
+ */
+function isImpossibleSchema(jsonSchema: JsonSchema): boolean {
+  return (
+    jsonSchema.type === undefined &&
+    typeof jsonSchema.not === 'object' &&
+    jsonSchema.not !== null &&
+    Object.keys(jsonSchema.not).length === 0
+  );
+}
+
+/**
  * Converts any supported Valibot action to the JSON Schema format.
  *
  * @param jsonSchema The JSON Schema object.
@@ -380,6 +396,10 @@ export function convertAction(
     }
 
     case 'empty': {
+      // An impossible schema (never, empty enum or picklist) stays impossible.
+      if (isImpossibleSchema(jsonSchema)) {
+        break;
+      }
       if (jsonSchema.type === 'array') {
         jsonSchema.maxItems = 0;
       } else {
@@ -509,6 +529,10 @@ export function convertAction(
     }
 
     case 'length': {
+      // An impossible schema (never, empty enum or picklist) stays impossible.
+      if (isImpossibleSchema(jsonSchema)) {
+        break;
+      }
       if (
         !Number.isInteger(valibotAction.requirement) ||
         valibotAction.requirement < 0
@@ -595,6 +619,10 @@ export function convertAction(
     }
 
     case 'max_length': {
+      // An impossible schema (never, empty enum or picklist) stays impossible.
+      if (isImpossibleSchema(jsonSchema)) {
+        break;
+      }
       if (
         !Number.isInteger(valibotAction.requirement) ||
         valibotAction.requirement < 0
@@ -702,6 +730,10 @@ export function convertAction(
     }
 
     case 'min_length': {
+      // An impossible schema (never, empty enum or picklist) stays impossible.
+      if (isImpossibleSchema(jsonSchema)) {
+        break;
+      }
       if (
         !Number.isInteger(valibotAction.requirement) ||
         valibotAction.requirement < 0
@@ -760,6 +792,10 @@ export function convertAction(
     }
 
     case 'non_empty': {
+      // An impossible schema (never, empty enum or picklist) stays impossible.
+      if (isImpossibleSchema(jsonSchema)) {
+        break;
+      }
       if (jsonSchema.type === 'array') {
         jsonSchema.minItems = getLowerBound(jsonSchema.minItems, 1);
       } else {

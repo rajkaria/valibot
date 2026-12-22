@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { describe, expect, test, vi } from 'vitest';
+import type { JsonSchema } from '../../types/index.ts';
 import { ReferenceMap } from '../../utils/index.ts';
 import { createContext } from '../../vitest/index.ts';
 import { convertSchema } from './convertSchema.ts';
@@ -1212,6 +1213,104 @@ describe('convertSchema', () => {
       ).toStrictEqual({
         type: 'string',
         enum: ['key1', 'key2'],
+      });
+    });
+
+    test('should convert empty enum and picklist schemas to impossible schema', () => {
+      for (const schema of [v.enum({}), v.picklist([])]) {
+        expect(
+          convertSchema({}, schema, undefined, createContext())
+        ).toStrictEqual({
+          not: {},
+        });
+        expect(
+          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
+        ).toStrictEqual({
+          not: {},
+        });
+      }
+    });
+
+    test('should convert empty enum and picklist pipelines with length actions', () => {
+      const options: string[] = [];
+      for (const schema of [
+        v.pipe(v.picklist(options), v.nonEmpty()),
+        v.pipe(v.picklist(options), v.empty()),
+        v.pipe(v.enum({}), v.length(2)),
+        v.pipe(v.enum({}), v.minLength(2)),
+        v.pipe(v.enum({}), v.maxLength(2)),
+      ] as unknown as Parameters<typeof convertSchema>[1][]) {
+        expect(
+          convertSchema({}, schema, undefined, createContext())
+        ).toStrictEqual({
+          not: {},
+        });
+      }
+    });
+
+    test('should keep null valid for nullable empty enum and picklist in openapi-3.0', () => {
+      for (const [schema, inner] of [
+        [v.nullable(v.picklist([])), { not: {} }],
+        [v.nullish(v.enum({})), { not: {} }],
+        [v.nullable(v.never()), { not: {} }],
+        [
+          v.nullable(v.pipe(v.string(), v.values([]))),
+          { not: {}, type: 'string' },
+        ],
+      ] as [Parameters<typeof convertSchema>[1], JsonSchema][]) {
+        expect(
+          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
+        ).toStrictEqual({
+          enum: [null],
+          nullable: true,
+        });
+        expect(
+          convertSchema({}, schema, undefined, createContext())
+        ).toStrictEqual({
+          anyOf: [inner, { type: 'null' }],
+        });
+      }
+    });
+
+    test('should keep null valid for nullable empty options with exclusions or annotations in openapi-3.0', () => {
+      for (const schema of [
+        v.nullable(v.pipe(v.picklist<string[]>([]), v.notValue('a'))),
+        v.nullable(v.pipe(v.picklist<string[]>([]), v.notValues(['a', 'b']))),
+        v.nullable(
+          v.pipe(v.picklist<string[]>([]), v.notValue('a'), v.notValue('b'))
+        ),
+      ]) {
+        expect(
+          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
+        ).toStrictEqual({
+          enum: [null],
+          nullable: true,
+        });
+      }
+      for (const schema of [
+        v.nullable(v.pipe(v.picklist([]), v.description('Mode'))),
+        v.nullish(v.pipe(v.enum({}), v.description('Mode'))),
+      ]) {
+        expect(
+          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
+        ).toStrictEqual({
+          description: 'Mode',
+          enum: [null],
+          nullable: true,
+        });
+      }
+      // A non-empty schema with an exclusion still keeps its own constraint.
+      expect(
+        convertSchema(
+          {},
+          v.nullable(v.pipe(v.string(), v.notValue('a'))),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'string',
+        not: { enum: ['a'] },
+        nullable: true,
       });
     });
 
