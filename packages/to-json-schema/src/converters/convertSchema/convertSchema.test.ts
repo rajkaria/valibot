@@ -1958,6 +1958,31 @@ describe('convertSchema', () => {
       });
     });
 
+    test('should convert empty picklist and enum schemas to never', () => {
+      expect(
+        convertSchema({}, v.picklist([]), undefined, createContext())
+      ).toStrictEqual({
+        not: {},
+      });
+
+      expect(
+        convertSchema({}, v.enum({}), undefined, createContext())
+      ).toStrictEqual({
+        not: {},
+      });
+
+      expect(
+        convertSchema(
+          {},
+          v.picklist([]),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        not: {},
+      });
+    });
+
     test('should convert supported picklist schema for openapi-3.0', () => {
       expect(
         convertSchema(
