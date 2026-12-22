@@ -148,50 +148,6 @@ describe('convertAction', () => {
     });
   });
 
-  test('should convert iso date time action', () => {
-    expect(convertAction({}, v.isoDateTime<string>(), undefined)).toStrictEqual(
-      {
-        pattern: v.ISO_DATE_TIME_REGEX.source,
-      }
-    );
-    expect(
-      convertAction({ type: 'string' }, v.isoDateTime<string>(), undefined)
-    ).toStrictEqual({
-      type: 'string',
-      pattern: v.ISO_DATE_TIME_REGEX.source,
-    });
-  });
-
-  test('should convert iso date time second action', () => {
-    expect(
-      convertAction({}, v.isoDateTimeSecond<string>(), undefined)
-    ).toStrictEqual({
-      pattern: v.ISO_DATE_TIME_SECOND_REGEX.source,
-    });
-    expect(
-      convertAction(
-        { type: 'string' },
-        v.isoDateTimeSecond<string>(),
-        undefined
-      )
-    ).toStrictEqual({
-      type: 'string',
-      pattern: v.ISO_DATE_TIME_SECOND_REGEX.source,
-    });
-  });
-
-  test('should convert iso time action', () => {
-    expect(convertAction({}, v.isoTime<string>(), undefined)).toStrictEqual({
-      pattern: v.ISO_TIME_REGEX.source,
-    });
-    expect(
-      convertAction({ type: 'string' }, v.isoTime<string>(), undefined)
-    ).toStrictEqual({
-      type: 'string',
-      pattern: v.ISO_TIME_REGEX.source,
-    });
-  });
-
   test('should convert iso time second action', () => {
     expect(
       convertAction({}, v.isoTimeSecond<string>(), undefined)
@@ -341,18 +297,6 @@ describe('convertAction', () => {
     ).toStrictEqual({
       type: 'string',
       format: 'email',
-    });
-  });
-
-  test('should convert rfc time action', () => {
-    expect(convertAction({}, v.rfcTime<string>(), undefined)).toStrictEqual({
-      format: 'time',
-    });
-    expect(
-      convertAction({ type: 'string' }, v.rfcTime<string>(), undefined)
-    ).toStrictEqual({
-      type: 'string',
-      format: 'time',
     });
   });
 
@@ -660,6 +604,20 @@ describe('convertAction', () => {
     });
   });
 
+  test('should convert ISO date time action', () => {
+    expect(convertAction({}, v.isoDateTime<string>(), undefined)).toStrictEqual(
+      {
+        format: 'date-time',
+      }
+    );
+    expect(
+      convertAction({ type: 'string' }, v.isoDateTime<string>(), undefined)
+    ).toStrictEqual({
+      type: 'string',
+      format: 'date-time',
+    });
+  });
+
   test('should convert ISO timestamp action', () => {
     expect(
       convertAction({}, v.isoTimestamp<string>(), undefined)
@@ -671,6 +629,18 @@ describe('convertAction', () => {
     ).toStrictEqual({
       type: 'string',
       format: 'date-time',
+    });
+  });
+
+  test('should convert ISO time action', () => {
+    expect(convertAction({}, v.isoTime<string>(), undefined)).toStrictEqual({
+      format: 'time',
+    });
+    expect(
+      convertAction({ type: 'string' }, v.isoTime<string>(), undefined)
+    ).toStrictEqual({
+      type: 'string',
+      format: 'time',
     });
   });
 
@@ -1217,19 +1187,70 @@ describe('convertAction', () => {
     });
   });
 
-  test('should preserve multiple of constraints from previous actions', () => {
-    const jsonSchema = convertAction(
-      { type: 'number' },
-      v.multipleOf<number, 2>(2),
-      undefined
-    );
-
+  test('should preserve an existing multiple of restriction', () => {
     expect(
-      convertAction(jsonSchema, v.multipleOf<number, 3>(3), undefined)
+      convertAction(
+        { type: 'number', multipleOf: 2 },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
     ).toStrictEqual({
       type: 'number',
-      multipleOf: 3,
-      allOf: [{ multipleOf: 2 }],
+      multipleOf: 2,
+      allOf: [{ multipleOf: 3 }],
+    });
+  });
+
+  test('should preserve existing all of restrictions for multiple of', () => {
+    const allOf = [{ minimum: 0 }, false];
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [{ minimum: 0 }, false, { multipleOf: 3 }],
+    });
+    expect(allOf).toStrictEqual([{ minimum: 0 }, false]);
+  });
+
+  test('should keep identical multiple of restrictions compact', () => {
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 5 },
+        v.multipleOf<number, 5>(5),
+        undefined
+      )
+    ).toStrictEqual({ type: 'number', multipleOf: 5 });
+  });
+
+  test('should keep repeated all of multiple of restrictions compact', () => {
+    const allOf = [{ minimum: 0 }, false, { multipleOf: 3 }];
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({ type: 'number', multipleOf: 2, allOf });
+    expect(allOf).toStrictEqual([{ minimum: 0 }, false, { multipleOf: 3 }]);
+  });
+
+  test('should not deduplicate multiple of beside a reference', () => {
+    const reference = { $ref: '#/$defs/number', multipleOf: 3 };
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf: [reference] },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [reference, { multipleOf: 3 }],
     });
   });
 
