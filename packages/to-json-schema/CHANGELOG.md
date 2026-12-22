@@ -9,6 +9,7 @@ All notable changes to the library will be documented in this file.
 - Add support for `rfcTime` action (pull request #1832)
 - Fix `multipleOf` action to require a finite positive number and skip invalid requirements in `warn` and `ignore` error modes (pull request #1858)
 - Fix `typeMode: 'output'` to convert the default value of `exactOptional`, `nullable`, `nullish`, `optional` and `undefinedable` through the wrapped schema instead of emitting the input value (pull request #1862)
+- Fix `nullable` and `nullish` schemas to emit `anyOf` with a null branch for references and composition schemas without a `type`, and to add `null` to enums for OpenAPI 3.0 (pull request #1872)
 
 ## v1.8.1 (December 04, 2026)
 
