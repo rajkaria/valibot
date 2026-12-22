@@ -10,6 +10,7 @@ All notable changes to the library will be documented in this file.
 - Fix `multipleOf` action to require a finite positive number and skip invalid requirements in `warn` and `ignore` error modes (pull request #1858)
 - Fix `typeMode: 'output'` to convert the default value of `exactOptional`, `nullable`, `nullish`, `optional` and `undefinedable` through the wrapped schema instead of emitting the input value (pull request #1862)
 - Add support for multiple `pattern` constraints in string pipelines by grouping them in `allOf` (pull request #1852)
+- Fix empty `required` array of object schemas for `openapi-3.0` target by omitting it (pull request #1860)
 
 ## v1.8.1 (December 04, 2026)
 
