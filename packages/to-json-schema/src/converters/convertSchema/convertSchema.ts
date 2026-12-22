@@ -742,41 +742,53 @@ export function convertSchema(
     }
 
     case 'union': {
-      jsonSchema.anyOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
+      if (valibotSchema.options.length) {
+        jsonSchema.anyOf = valibotSchema.options.map((option) =>
+          convertSchema({}, option as SchemaOrPipe, config, context)
+        );
+      } else {
+        jsonSchema.not = {};
+      }
       break;
     }
 
     case 'variant': {
-      jsonSchema.oneOf = valibotSchema.options.flatMap((option) => {
-        const schemaOption = option as SchemaOrPipe;
-        const convertedOption = convertSchema(
-          {},
-          schemaOption,
-          config,
-          context
-        );
-        // Hint: Flatten only options that are themselves a variant (or a
-        // variant wrapped in a pipe) whose converted branches are pairwise
-        // disjoint. Otherwise an input matching two inner branches and another
-        // outer branch would change from valid to invalid under a flat `oneOf`.
-        const unwrapped =
-          'pipe' in schemaOption ? schemaOption.pipe[0] : schemaOption;
-        return unwrapped.type === 'variant' &&
-          Array.isArray(convertedOption.oneOf) &&
-          Object.keys(convertedOption).length === 1 &&
-          areDisjointBranches(convertedOption.oneOf)
-          ? convertedOption.oneOf
-          : [convertedOption];
-      });
+      if (valibotSchema.options.length) {
+        jsonSchema.oneOf = valibotSchema.options.flatMap((option) => {
+          const schemaOption = option as SchemaOrPipe;
+          const convertedOption = convertSchema(
+            {},
+            schemaOption,
+            config,
+            context
+          );
+          // Hint: Flatten only options that are themselves a variant (or a
+          // variant wrapped in a pipe) whose converted branches are pairwise
+          // disjoint. Otherwise an input matching two inner branches and another
+          // outer branch would change from valid to invalid under a flat `oneOf`.
+          const unwrapped =
+            'pipe' in schemaOption ? schemaOption.pipe[0] : schemaOption;
+          return unwrapped.type === 'variant' &&
+            Array.isArray(convertedOption.oneOf) &&
+            Object.keys(convertedOption).length === 1 &&
+            areDisjointBranches(convertedOption.oneOf)
+            ? convertedOption.oneOf
+            : [convertedOption];
+        });
+      } else {
+        jsonSchema.not = {};
+      }
       break;
     }
 
     case 'intersect': {
-      jsonSchema.allOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
+      if (valibotSchema.options.length) {
+        jsonSchema.allOf = valibotSchema.options.map((option) =>
+          convertSchema({}, option as SchemaOrPipe, config, context)
+        );
+      } else {
+        jsonSchema.not = {};
+      }
       break;
     }
 
