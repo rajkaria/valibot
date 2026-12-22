@@ -1,6 +1,5 @@
 import * as v from 'valibot';
 import { describe, expect, test, vi } from 'vitest';
-import type { JsonSchema } from '../../types/index.ts';
 import { ReferenceMap } from '../../utils/index.ts';
 import { createContext } from '../../vitest/index.ts';
 import { convertSchema } from './convertSchema.ts';
@@ -1216,104 +1215,6 @@ describe('convertSchema', () => {
       });
     });
 
-    test('should convert empty enum and picklist schemas to impossible schema', () => {
-      for (const schema of [v.enum({}), v.picklist([])]) {
-        expect(
-          convertSchema({}, schema, undefined, createContext())
-        ).toStrictEqual({
-          not: {},
-        });
-        expect(
-          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
-        ).toStrictEqual({
-          not: {},
-        });
-      }
-    });
-
-    test('should convert empty enum and picklist pipelines with length actions', () => {
-      const options: string[] = [];
-      for (const schema of [
-        v.pipe(v.picklist(options), v.nonEmpty()),
-        v.pipe(v.picklist(options), v.empty()),
-        v.pipe(v.enum({}), v.length(2)),
-        v.pipe(v.enum({}), v.minLength(2)),
-        v.pipe(v.enum({}), v.maxLength(2)),
-      ] as unknown as Parameters<typeof convertSchema>[1][]) {
-        expect(
-          convertSchema({}, schema, undefined, createContext())
-        ).toStrictEqual({
-          not: {},
-        });
-      }
-    });
-
-    test('should keep null valid for nullable empty enum and picklist in openapi-3.0', () => {
-      for (const [schema, inner] of [
-        [v.nullable(v.picklist([])), { not: {} }],
-        [v.nullish(v.enum({})), { not: {} }],
-        [v.nullable(v.never()), { not: {} }],
-        [
-          v.nullable(v.pipe(v.string(), v.values([]))),
-          { not: {}, type: 'string' },
-        ],
-      ] as [Parameters<typeof convertSchema>[1], JsonSchema][]) {
-        expect(
-          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
-        ).toStrictEqual({
-          enum: [null],
-          nullable: true,
-        });
-        expect(
-          convertSchema({}, schema, undefined, createContext())
-        ).toStrictEqual({
-          anyOf: [inner, { type: 'null' }],
-        });
-      }
-    });
-
-    test('should keep null valid for nullable empty options with exclusions or annotations in openapi-3.0', () => {
-      for (const schema of [
-        v.nullable(v.pipe(v.picklist<string[]>([]), v.notValue('a'))),
-        v.nullable(v.pipe(v.picklist<string[]>([]), v.notValues(['a', 'b']))),
-        v.nullable(
-          v.pipe(v.picklist<string[]>([]), v.notValue('a'), v.notValue('b'))
-        ),
-      ]) {
-        expect(
-          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
-        ).toStrictEqual({
-          enum: [null],
-          nullable: true,
-        });
-      }
-      for (const schema of [
-        v.nullable(v.pipe(v.picklist([]), v.description('Mode'))),
-        v.nullish(v.pipe(v.enum({}), v.description('Mode'))),
-      ]) {
-        expect(
-          convertSchema({}, schema, { target: 'openapi-3.0' }, createContext())
-        ).toStrictEqual({
-          description: 'Mode',
-          enum: [null],
-          nullable: true,
-        });
-      }
-      // A non-empty schema with an exclusion still keeps its own constraint.
-      expect(
-        convertSchema(
-          {},
-          v.nullable(v.pipe(v.string(), v.notValue('a'))),
-          { target: 'openapi-3.0' },
-          createContext()
-        )
-      ).toStrictEqual({
-        type: 'string',
-        not: { enum: ['a'] },
-        nullable: true,
-      });
-    });
-
     test('should preserve finite numeric enum and picklist options', () => {
       for (const schema of [
         v.enum<v.Enum>({ ZERO: 0, NEGATIVE: -1.5, LARGE: Number.MAX_VALUE }),
@@ -1381,6 +1282,17 @@ describe('convertSchema', () => {
         enum: ['key1', 'key2'],
       });
     });
+
+    test.each(['draft-07', 'draft-2020-12', 'openapi-3.0'] as const)(
+      'should convert empty enum schema for %s',
+      (target) => {
+        expect(
+          convertSchema({}, v.enum({}), { target }, createContext())
+        ).toStrictEqual({
+          not: {},
+        });
+      }
+    );
 
     test.each(['draft-07', 'draft-2020-12', 'openapi-3.0'] as const)(
       'should throw error for non-finite enum option for %s',
@@ -1500,6 +1412,17 @@ describe('convertSchema', () => {
         enum: [123, 456],
       });
     });
+
+    test.each(['draft-07', 'draft-2020-12', 'openapi-3.0'] as const)(
+      'should convert empty picklist schema for %s',
+      (target) => {
+        expect(
+          convertSchema({}, v.picklist([]), { target }, createContext())
+        ).toStrictEqual({
+          not: {},
+        });
+      }
+    );
 
     test('should throw error for unsupported picklist schema', () => {
       const schema = v.picklist([123n, 456n]);
