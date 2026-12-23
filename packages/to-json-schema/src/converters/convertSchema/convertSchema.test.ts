@@ -259,7 +259,7 @@ describe('convertSchema', () => {
       ).toStrictEqual({
         type: 'string',
         minLength: 1,
-        pattern: '^[+-]?(?:\\d*\\.)?\\d+$',
+        pattern: '^[+-]?(?:\\d*\\.)?\\d+(?:[eE][+-]?\\d+)?$',
       });
     });
 
@@ -295,6 +295,168 @@ describe('convertSchema', () => {
         items: { type: 'string' },
         minItems: 1,
       });
+    });
+
+    test('should stop input conversion before trim action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.trim(), v.maxLength(3)),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before trim start action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.trimStart(), v.minLength(2)),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before trim end action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.trimEnd(), v.minLength(2)),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before to lower case action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(
+            v.string(),
+            v.nonEmpty(),
+            v.toLowerCase(),
+            v.regex(/^[a-z]+$/)
+          ),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before to upper case action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(
+            v.string(),
+            v.nonEmpty(),
+            v.toUpperCase(),
+            v.regex(/^[A-Z]+$/)
+          ),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before to camel case action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.toCamelCase(), v.slug()),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before to kebab case action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.toKebabCase(), v.slug()),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before to pascal case action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.toPascalCase(), v.slug()),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before to snake case action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.toSnakeCase(), v.slug()),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before normalize action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.string(), v.nonEmpty(), v.normalize('NFC'), v.length(1)),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'string', minLength: 1 });
+    });
+
+    test('should stop input conversion before filter items action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(
+            v.array(v.number()),
+            v.minLength(1),
+            v.filterItems((value) => value > 0),
+            v.maxLength(1)
+          ),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: { type: 'number' },
+        minItems: 1,
+      });
+    });
+
+    test('should stop input conversion before to min value action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.number(), v.toMinValue(0), v.minValue(0)),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'number' });
+    });
+
+    test('should stop input conversion before to max value action', () => {
+      expect(
+        convertSchema(
+          {},
+          v.pipe(v.number(), v.toMaxValue(10), v.maxValue(10)),
+          { typeMode: 'input' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'number' });
     });
 
     test('should convert only output type of pipeline', () => {
@@ -410,7 +572,87 @@ describe('convertSchema', () => {
           anyOf: [{ type: 'string' }, { type: 'number' }],
         },
         minItems: 2,
-        maxItems: 2,
+      });
+    });
+
+    test('should not require optional items at the end of tuple schema', () => {
+      expect(
+        convertSchema(
+          {},
+          v.tuple([v.string(), v.optional(v.number()), v.nullish(v.boolean())]),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: [
+          { type: 'string' },
+          { type: 'number' },
+          { anyOf: [{ type: 'boolean' }, { type: 'null' }] },
+        ],
+        minItems: 1,
+      });
+      expect(
+        convertSchema(
+          {},
+          v.strictTuple([v.optional(v.string()), v.number()]),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: [{ type: 'string' }, { type: 'number' }],
+        minItems: 2,
+        additionalItems: false,
+      });
+      expect(
+        convertSchema(
+          {},
+          v.tuple([
+            v.string(),
+            v.exactOptional(v.number()),
+            v.undefinedable(v.boolean()),
+          ]),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }],
+        minItems: 3,
+      });
+    });
+
+    test('should not require optional items at the end of tuple schema for draft-2020-12', () => {
+      expect(
+        convertSchema(
+          {},
+          v.tupleWithRest([v.string(), v.optional(v.number())], v.boolean()),
+          { target: 'draft-2020-12' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        prefixItems: [{ type: 'string' }, { type: 'number' }],
+        minItems: 1,
+        items: { type: 'boolean' },
+      });
+    });
+
+    test('should not require optional items at the end of tuple schema for openapi-3.0', () => {
+      expect(
+        convertSchema(
+          {},
+          v.looseTuple([v.string(), v.optional(v.number())]),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: {
+          anyOf: [{ type: 'string' }, { type: 'number' }],
+        },
+        minItems: 1,
       });
     });
 
@@ -560,6 +802,130 @@ describe('convertSchema', () => {
       });
     });
 
+    test('should convert empty tuple schemas', () => {
+      expect(
+        convertSchema({}, v.tuple([]), undefined, createContext())
+      ).toStrictEqual({
+        type: 'array',
+      });
+      expect(
+        convertSchema({}, v.looseTuple([]), undefined, createContext())
+      ).toStrictEqual({
+        type: 'array',
+      });
+      expect(
+        convertSchema({}, v.strictTuple([]), undefined, createContext())
+      ).toStrictEqual({
+        type: 'array',
+        maxItems: 0,
+      });
+      expect(
+        convertSchema(
+          {},
+          v.tupleWithRest([], v.string()),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: { type: 'string' },
+      });
+    });
+
+    test('should convert empty tuple schemas for draft-2020-12', () => {
+      expect(
+        convertSchema(
+          {},
+          v.tuple([]),
+          { target: 'draft-2020-12' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+      });
+      expect(
+        convertSchema(
+          {},
+          v.looseTuple([]),
+          { target: 'draft-2020-12' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+      });
+      expect(
+        convertSchema(
+          {},
+          v.strictTuple([]),
+          { target: 'draft-2020-12' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: false,
+      });
+      expect(
+        convertSchema(
+          {},
+          v.tupleWithRest([], v.string()),
+          { target: 'draft-2020-12' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: { type: 'string' },
+      });
+    });
+
+    test('should convert empty tuple schemas for openapi-3.0', () => {
+      expect(
+        convertSchema(
+          {},
+          v.tuple([]),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: {},
+        maxItems: 0,
+      });
+      expect(
+        convertSchema(
+          {},
+          v.looseTuple([]),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: {},
+      });
+      expect(
+        convertSchema(
+          {},
+          v.strictTuple([]),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: {},
+        maxItems: 0,
+      });
+      expect(
+        convertSchema(
+          {},
+          v.tupleWithRest([], v.string()),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'array',
+        items: { type: 'string' },
+      });
+    });
+
     test('should convert object schema', () => {
       expect(
         convertSchema(
@@ -681,6 +1047,94 @@ describe('convertSchema', () => {
       });
     });
 
+    test('should convert object schema without required keys', () => {
+      expect(
+        convertSchema(
+          {},
+          v.object({
+            key1: v.optional(v.string()),
+            key2: v.exactOptional(v.boolean()),
+            key3: v.nullish(v.number()),
+          }),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'object',
+        properties: {
+          key1: { type: 'string' },
+          key2: { type: 'boolean' },
+          key3: { anyOf: [{ type: 'number' }, { type: 'null' }] },
+        },
+        required: [],
+      });
+    });
+
+    test('should convert object schema for openapi-3.0', () => {
+      expect(
+        convertSchema(
+          {},
+          v.object({
+            key1: v.string(),
+            key2: v.optional(v.string()),
+            key3: v.boolean(),
+          }),
+          { target: 'openapi-3.0' },
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'object',
+        properties: {
+          key1: { type: 'string' },
+          key2: { type: 'string' },
+          key3: { type: 'boolean' },
+        },
+        required: ['key1', 'key3'],
+      });
+    });
+
+    test.each([
+      ['object', v.object({})],
+      ['loose object', v.looseObject({})],
+      ['strict object', v.strictObject({})],
+      ['object with rest', v.objectWithRest({}, v.number())],
+      [
+        'object with only optional keys',
+        v.object({
+          key1: v.optional(v.string()),
+          key2: v.exactOptional(v.boolean()),
+          key3: v.nullish(v.number()),
+        }),
+      ],
+    ])(
+      'should omit empty required array of %s schema for openapi-3.0',
+      (_, schema) => {
+        const jsonSchema = convertSchema(
+          {},
+          schema,
+          { target: 'openapi-3.0' },
+          createContext()
+        );
+        expect(jsonSchema.type).toBe('object');
+        expect(jsonSchema).not.toHaveProperty('required');
+      }
+    );
+
+    test('should omit empty required array of nested object schema for openapi-3.0', () => {
+      const jsonSchema = convertSchema(
+        {},
+        v.object({ child: v.object({}) }),
+        { target: 'openapi-3.0' },
+        createContext()
+      );
+      expect(jsonSchema.required).toStrictEqual(['child']);
+      expect(jsonSchema.properties?.child).toStrictEqual({
+        type: 'object',
+        properties: {},
+      });
+      expect(jsonSchema.properties?.child).not.toHaveProperty('required');
+    });
+
     test('should convert record schema', () => {
       expect(
         convertSchema(
@@ -693,6 +1147,21 @@ describe('convertSchema', () => {
         type: 'object',
         propertyNames: { type: 'string' },
         additionalProperties: { type: 'number' },
+      });
+    });
+
+    test('should convert record schema with a picklist key', () => {
+      expect(
+        convertSchema(
+          {},
+          v.record(v.picklist(['foo', 'bar']), v.string()),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        type: 'object',
+        propertyNames: { enum: ['foo', 'bar'], type: 'string' },
+        additionalProperties: { type: 'string' },
       });
     });
 
@@ -792,6 +1261,37 @@ describe('convertSchema', () => {
       });
     });
 
+    test('should flatten nested union in nullable schema', () => {
+      expect(
+        convertSchema(
+          {},
+          v.nullable(v.union([v.string(), v.number()])),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }],
+      });
+      expect(
+        convertSchema(
+          {},
+          v.nullable(
+            v.pipe(v.union([v.string(), v.number()]), v.description('foo'))
+          ),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        anyOf: [
+          {
+            anyOf: [{ type: 'string' }, { type: 'number' }],
+            description: 'foo',
+          },
+          { type: 'null' },
+        ],
+      });
+    });
+
     test('should convert nullable schema for openapi-3.0', () => {
       expect(
         convertSchema(
@@ -851,6 +1351,37 @@ describe('convertSchema', () => {
         convertSchema({}, v.nullish(v.string()), undefined, createContext())
       ).toStrictEqual({
         anyOf: [{ type: 'string' }, { type: 'null' }],
+      });
+    });
+
+    test('should flatten nested union in nullish schema', () => {
+      expect(
+        convertSchema(
+          {},
+          v.nullish(v.union([v.string(), v.number()])),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'null' }],
+      });
+      expect(
+        convertSchema(
+          {},
+          v.nullish(
+            v.pipe(v.union([v.string(), v.number()]), v.description('foo'))
+          ),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        anyOf: [
+          {
+            anyOf: [{ type: 'string' }, { type: 'number' }],
+            description: 'foo',
+          },
+          { type: 'null' },
+        ],
       });
     });
 
@@ -985,6 +1516,333 @@ describe('convertSchema', () => {
         type: 'string',
         default: 'foo',
       });
+    });
+
+    test('should convert default of wrapped pipeline in output mode', () => {
+      const pipe = v.pipe(v.string(), v.transform(Number), v.number());
+      for (const schema of [
+        v.optional(pipe, '8080'),
+        v.optional(pipe, () => '8080'),
+        v.exactOptional(pipe, '8080'),
+        v.undefinedable(pipe, '8080'),
+      ]) {
+        expect(
+          convertSchema({}, schema, { typeMode: 'output' }, createContext())
+        ).toStrictEqual({ type: 'number', default: 8080 });
+        expect(
+          convertSchema({}, schema, { typeMode: 'input' }, createContext())
+        ).toStrictEqual({ type: 'string', default: '8080' });
+      }
+      for (const schema of [
+        v.nullable(pipe, '8080'),
+        v.nullish(pipe, () => '8080'),
+      ]) {
+        expect(
+          convertSchema({}, schema, { typeMode: 'output' }, createContext())
+        ).toStrictEqual({
+          anyOf: [{ type: 'number' }, { type: 'null' }],
+          default: 8080,
+        });
+      }
+      for (const schema of [v.nullable(pipe, null), v.nullish(pipe, null)]) {
+        expect(
+          convertSchema({}, schema, { typeMode: 'output' }, createContext())
+        ).toStrictEqual({
+          anyOf: [{ type: 'number' }, { type: 'null' }],
+          default: null,
+        });
+      }
+    });
+
+    test('should omit default that fails wrapped schema in output mode', () => {
+      expect(
+        convertSchema(
+          {},
+          v.optional(
+            v.pipe(v.string(), v.transform(Number), v.number()),
+            'foo'
+          ),
+          { typeMode: 'output' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'number' });
+    });
+
+    test('should omit default if wrapped schema throws in output mode', () => {
+      expect(
+        convertSchema(
+          {},
+          v.optional(
+            v.pipe(
+              v.string(),
+              v.transform((): number => {
+                throw new Error('foo');
+              }),
+              v.number()
+            ),
+            'foo'
+          ),
+          { typeMode: 'output' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'number' });
+    });
+
+    test('should omit default if wrapped schema is async in output mode', async () => {
+      const onRejection = vi.fn();
+      process.on('unhandledRejection', onRejection);
+      try {
+        for (const wrapped of [
+          v.pipeAsync(
+            v.string(),
+            v.checkAsync(async () => true)
+          ),
+          v.pipeAsync(
+            v.string(),
+            v.checkAsync(async () => {
+              throw new Error('foo');
+            })
+          ),
+        ]) {
+          expect(
+            convertSchema(
+              {},
+              // @ts-expect-error
+              v.optional(wrapped, 'foo'),
+              { typeMode: 'output', errorMode: 'ignore' },
+              createContext()
+            )
+          ).toStrictEqual({ type: 'string' });
+        }
+        await new Promise((resolve) => setTimeout(resolve));
+        expect(onRejection).not.toHaveBeenCalled();
+      } finally {
+        process.off('unhandledRejection', onRejection);
+      }
+    });
+
+    test('should omit default that is not JSON compatible in output mode', () => {
+      expect(
+        convertSchema(
+          {},
+          v.optional(
+            v.pipe(v.string(), v.transform(Number), v.number()),
+            '1e309'
+          ),
+          { typeMode: 'output' },
+          createContext()
+        )
+      ).toStrictEqual({ type: 'number' });
+      for (const output of [
+        NaN,
+        -Infinity,
+        42n,
+        Symbol('foo'),
+        () => 'foo',
+        undefined,
+        new Date(0),
+        new Map(),
+        [1, 42n],
+        { foo: { bar: Infinity } },
+        { foo: undefined },
+      ]) {
+        expect(
+          convertSchema(
+            {},
+            v.optional(
+              v.pipe(
+                v.string(),
+                v.transform((): unknown => output),
+                v.unknown()
+              ),
+              'foo'
+            ),
+            { typeMode: 'output' },
+            createContext()
+          )
+        ).toStrictEqual({});
+      }
+    });
+
+    test('should convert default that is JSON compatible in output mode', () => {
+      for (const output of [
+        null,
+        true,
+        42,
+        'bar',
+        [],
+        [1, 'bar', null, [false]],
+        {},
+        { foo: { bar: [1, null] } },
+        Object.assign(Object.create(null), { foo: 'bar' }),
+      ]) {
+        expect(
+          convertSchema(
+            {},
+            v.optional(
+              v.pipe(
+                v.string(),
+                v.transform((): unknown => output),
+                v.unknown()
+              ),
+              'foo'
+            ),
+            { typeMode: 'output' },
+            createContext()
+          )
+        ).toStrictEqual({ default: output });
+      }
+    });
+
+    test('should keep default of wrapped schema without explicit default', () => {
+      const wrapped = v.optional(v.string(), 'inner');
+      for (const typeMode of ['input', 'output', 'ignore'] as const) {
+        for (const schema of [
+          v.exactOptional(wrapped),
+          v.optional(wrapped),
+          v.undefinedable(wrapped),
+        ]) {
+          expect(
+            convertSchema({}, schema, { typeMode }, createContext())
+          ).toStrictEqual({ type: 'string', default: 'inner' });
+        }
+        for (const schema of [v.nullable(wrapped), v.nullish(wrapped)]) {
+          expect(
+            convertSchema(
+              {},
+              schema,
+              { typeMode, target: 'openapi-3.0' },
+              createContext()
+            )
+          ).toStrictEqual({ type: 'string', nullable: true, default: 'inner' });
+        }
+      }
+    });
+
+    test('should clear default of wrapped schema if explicit default is undefined', () => {
+      const wrapped = v.optional(v.string(), 'inner');
+      for (const typeMode of ['input', 'output', 'ignore'] as const) {
+        for (const schema of [
+          v.exactOptional(wrapped, () => undefined),
+          v.optional(wrapped, () => undefined),
+          v.undefinedable(wrapped, () => undefined),
+        ]) {
+          expect(
+            convertSchema({}, schema, { typeMode }, createContext())
+          ).toStrictEqual({ type: 'string' });
+        }
+        for (const schema of [
+          v.nullable(wrapped, () => undefined),
+          v.nullish(wrapped, () => undefined),
+        ]) {
+          expect(
+            convertSchema(
+              {},
+              schema,
+              { typeMode, target: 'openapi-3.0' },
+              createContext()
+            )
+          ).toStrictEqual({ type: 'string', nullable: true });
+        }
+      }
+    });
+
+    test('should clear default of wrapped schema if explicit default fails in output mode', () => {
+      const wrapped = v.optional(v.pipe(v.string(), v.minLength(4)), 'valid');
+      for (const schema of [
+        v.exactOptional(wrapped, 'bad'),
+        v.optional(wrapped, 'bad'),
+        v.undefinedable(wrapped, 'bad'),
+      ]) {
+        expect(
+          convertSchema({}, schema, { typeMode: 'output' }, createContext())
+        ).toStrictEqual({ type: 'string', minLength: 4 });
+      }
+      for (const schema of [
+        v.nullable(wrapped, 'bad'),
+        v.nullish(wrapped, 'bad'),
+      ]) {
+        expect(
+          convertSchema(
+            {},
+            schema,
+            { typeMode: 'output', target: 'openapi-3.0' },
+            createContext()
+          )
+        ).toStrictEqual({ type: 'string', minLength: 4, nullable: true });
+      }
+    });
+
+    test('should clear nested default of wrapped schema if it is overridden', () => {
+      const wrapped = v.optional(v.pipe(v.string(), v.minLength(4)), 'inner');
+      const anyOf = [{ type: 'string', minLength: 4 }, { type: 'null' }];
+      for (const config of [
+        {},
+        { target: 'draft-07' },
+        { target: 'draft-2020-12' },
+      ] as const) {
+        for (const typeMode of ['input', 'output', 'ignore'] as const) {
+          // Explicit default that resolves to `undefined`
+          for (const schema of [
+            v.nullable(wrapped, () => undefined),
+            v.nullish(wrapped, () => undefined),
+          ]) {
+            expect(
+              convertSchema(
+                {},
+                schema,
+                { ...config, typeMode },
+                createContext()
+              )
+            ).toStrictEqual({ anyOf });
+          }
+
+          // Explicit default that is valid
+          for (const value of ['outer', null]) {
+            for (const schema of [
+              v.nullable(wrapped, value),
+              v.nullish(wrapped, value),
+            ]) {
+              expect(
+                convertSchema(
+                  {},
+                  schema,
+                  { ...config, typeMode },
+                  createContext()
+                )
+              ).toStrictEqual({ anyOf, default: value });
+            }
+          }
+        }
+
+        // Explicit default that fails in output mode
+        for (const schema of [
+          v.nullable(wrapped, 'bad'),
+          v.nullish(wrapped, 'bad'),
+        ]) {
+          expect(
+            convertSchema(
+              {},
+              schema,
+              { ...config, typeMode: 'output' },
+              createContext()
+            )
+          ).toStrictEqual({ anyOf });
+        }
+      }
+    });
+
+    test('should keep nested default of wrapped schema without explicit default', () => {
+      const wrapped = v.optional(v.string(), 'inner');
+      for (const typeMode of ['input', 'output', 'ignore'] as const) {
+        for (const schema of [v.nullable(wrapped), v.nullish(wrapped)]) {
+          expect(
+            convertSchema({}, schema, { typeMode }, createContext())
+          ).toStrictEqual({
+            anyOf: [{ type: 'string', default: 'inner' }, { type: 'null' }],
+          });
+        }
+      }
     });
 
     test('should convert undefinedable schema without default', () => {
@@ -1332,6 +2190,18 @@ describe('convertSchema', () => {
       }
     );
 
+    test('should convert empty enum and picklist schemas', () => {
+      enum EmptyEnum {}
+      for (const schema of [v.enum<v.Enum>(EmptyEnum), v.picklist([])]) {
+        expect(
+          convertSchema({}, schema, undefined, createContext())
+        ).toStrictEqual({
+          type: 'string',
+          not: {},
+        });
+      }
+    });
+
     test('should convert supported picklist schema', () => {
       expect(
         convertSchema(
@@ -1504,6 +2374,32 @@ describe('convertSchema', () => {
       });
     });
 
+    test('should flatten nested union and nullable schemas in union schema', () => {
+      expect(
+        convertSchema(
+          {},
+          v.union([
+            v.union([v.string(), v.number()]),
+            v.nullable(v.boolean()),
+            v.pipe(v.union([v.string(), v.number()]), v.description('foo')),
+          ]),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        anyOf: [
+          { type: 'string' },
+          { type: 'number' },
+          { type: 'boolean' },
+          { type: 'null' },
+          {
+            anyOf: [{ type: 'string' }, { type: 'number' }],
+            description: 'foo',
+          },
+        ],
+      });
+    });
+
     test('should convert variant schema', () => {
       expect(
         convertSchema(
@@ -1516,7 +2412,7 @@ describe('convertSchema', () => {
           createContext()
         )
       ).toStrictEqual({
-        oneOf: [
+        anyOf: [
           {
             type: 'object',
             properties: {
@@ -1532,6 +2428,39 @@ describe('convertSchema', () => {
               bar: { type: 'number' },
             },
             required: ['type', 'bar'],
+          },
+        ],
+      });
+    });
+
+    test('should allow overlapping variant options', () => {
+      expect(
+        convertSchema(
+          {},
+          v.variant('type', [
+            v.object({ type: v.literal('dog'), name: v.string() }),
+            v.object({ type: v.literal('dog'), breed: v.string() }),
+          ]),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        anyOf: [
+          {
+            type: 'object',
+            properties: {
+              type: { const: 'dog' },
+              name: { type: 'string' },
+            },
+            required: ['type', 'name'],
+          },
+          {
+            type: 'object',
+            properties: {
+              type: { const: 'dog' },
+              breed: { type: 'string' },
+            },
+            required: ['type', 'breed'],
           },
         ],
       });
@@ -1563,6 +2492,73 @@ describe('convertSchema', () => {
               bar: { type: 'number' },
             },
             required: ['bar'],
+          },
+        ],
+      });
+    });
+
+    test('should flatten nested intersect schemas in intersect schema', () => {
+      expect(
+        convertSchema(
+          {},
+          v.intersect([
+            v.intersect([
+              v.object({ foo: v.string() }),
+              v.object({ bar: v.number() }),
+            ]),
+            v.object({ baz: v.boolean() }),
+            v.pipe(
+              v.intersect([
+                v.object({ qux: v.string() }),
+                v.object({ quux: v.number() }),
+              ]),
+              v.description('foo')
+            ),
+          ]),
+          undefined,
+          createContext()
+        )
+      ).toStrictEqual({
+        allOf: [
+          {
+            type: 'object',
+            properties: {
+              foo: { type: 'string' },
+            },
+            required: ['foo'],
+          },
+          {
+            type: 'object',
+            properties: {
+              bar: { type: 'number' },
+            },
+            required: ['bar'],
+          },
+          {
+            type: 'object',
+            properties: {
+              baz: { type: 'boolean' },
+            },
+            required: ['baz'],
+          },
+          {
+            allOf: [
+              {
+                type: 'object',
+                properties: {
+                  qux: { type: 'string' },
+                },
+                required: ['qux'],
+              },
+              {
+                type: 'object',
+                properties: {
+                  quux: { type: 'number' },
+                },
+                required: ['quux'],
+              },
+            ],
+            description: 'foo',
           },
         ],
       });

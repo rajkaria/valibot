@@ -56,6 +56,7 @@ type Action =
       v.ErrorMessage<v.IncludesIssue<string, string>> | undefined
     >
   | v.IntegerAction<number, v.ErrorMessage<v.IntegerIssue<number>> | undefined>
+  | v.IpAction<string, v.ErrorMessage<v.IpIssue<string>> | undefined>
   | v.Ipv4Action<string, v.ErrorMessage<v.Ipv4Issue<string>> | undefined>
   | v.Ipv6Action<string, v.ErrorMessage<v.Ipv6Issue<string>> | undefined>
   | v.IsoDateAction<string, v.ErrorMessage<v.IsoDateIssue<string>> | undefined>
@@ -295,30 +296,68 @@ export function convertAction(
     case 'digits':
     case 'domain':
     case 'emoji':
+    case 'ends_with':
     case 'hash':
     case 'hexadecimal':
     case 'hex_color':
+    case 'includes':
+    case 'ip':
     case 'isrc':
     case 'iso_date_time':
     case 'iso_date_time_second':
     case 'iso_time':
     case 'iso_time_second':
     case 'iso_week':
+    case 'jws_compact':
     case 'ksuid':
     case 'mac':
     case 'mac48':
     case 'mac64':
     case 'nanoid':
     case 'octal':
+    case 'regex':
     case 'slug':
+    case 'starts_with':
     case 'ulid': {
-      if (jsonSchema.pattern) {
+      if (valibotAction.type === 'regex' && valibotAction.requirement.flags) {
         errors = addError(
           errors,
-          `The "${valibotAction.type}" action is not supported in combination with another regex action.`
+          'RegExp flags are not supported by JSON Schema.'
         );
+      }
+      let pattern: string;
+      if (valibotAction.type === 'ends_with') {
+        pattern = `${escapeRegExp(valibotAction.requirement)}$`;
+      } else if (valibotAction.type === 'includes') {
+        if (typeof valibotAction.requirement !== 'string') {
+          errors = addError(
+            errors,
+            'The JSON Schema converter only supports string arguments for the "includes" action.'
+          );
+          break;
+        }
+        pattern = escapeRegExp(valibotAction.requirement);
+      } else if (valibotAction.type === 'starts_with') {
+        pattern = `^${escapeRegExp(valibotAction.requirement)}`;
       } else {
-        jsonSchema.pattern = valibotAction.requirement.source;
+        pattern = valibotAction.requirement.source;
+      }
+      const { pattern: previousPattern, allOf } = jsonSchema;
+      if (previousPattern !== undefined) {
+        jsonSchema.allOf = [
+          ...(allOf ?? []),
+          { pattern: previousPattern },
+          { pattern },
+        ];
+        delete jsonSchema.pattern;
+      } else if (
+        allOf?.some(
+          (schema) => typeof schema === 'object' && schema.pattern !== undefined
+        )
+      ) {
+        jsonSchema.allOf = [...allOf, { pattern }];
+      } else {
+        jsonSchema.pattern = pattern;
       }
       break;
     }
@@ -331,18 +370,6 @@ export function convertAction(
     case 'email':
     case 'rfc_email': {
       jsonSchema.format = 'email';
-      break;
-    }
-
-    case 'ends_with': {
-      if (jsonSchema.pattern) {
-        errors = addError(
-          errors,
-          `The "${valibotAction.type}" action is not supported in combination with another regex action.`
-        );
-      } else {
-        jsonSchema.pattern = `${escapeRegExp(valibotAction.requirement)}$`;
-      }
       break;
     }
 
@@ -413,28 +440,22 @@ export function convertAction(
         break;
       }
       if (config?.target === 'openapi-3.0') {
-        errors = addError(
-          errors,
-          'The "gt_value" action is not supported for OpenAPI 3.0.'
-        );
+        const requirement = valibotAction.requirement as number;
+        if (
+          !Number.isFinite(jsonSchema.minimum) ||
+          requirement >= jsonSchema.minimum!
+        ) {
+          jsonSchema.minimum = requirement;
+          jsonSchema.exclusiveMinimum = true;
+        }
         break;
       }
       jsonSchema.exclusiveMinimum = getLowerBound(
-        jsonSchema.exclusiveMinimum,
+        typeof jsonSchema.exclusiveMinimum === 'number'
+          ? jsonSchema.exclusiveMinimum
+          : undefined,
         valibotAction.requirement as number
       );
-      break;
-    }
-
-    case 'includes': {
-      if (jsonSchema.pattern) {
-        errors = addError(
-          errors,
-          `The "${valibotAction.type}" action is not supported in combination with another regex action.`
-        );
-      } else {
-        jsonSchema.pattern = escapeRegExp(valibotAction.requirement);
-      }
       break;
     }
 
@@ -460,18 +481,6 @@ export function convertAction(
 
     case 'iso_timestamp': {
       jsonSchema.format = 'date-time';
-      break;
-    }
-
-    case 'jws_compact': {
-      if (jsonSchema.pattern) {
-        errors = addError(
-          errors,
-          `The "${valibotAction.type}" action is not supported in combination with another regex action.`
-        );
-      } else {
-        jsonSchema.pattern = valibotAction.requirement.source;
-      }
       break;
     }
 
@@ -530,14 +539,20 @@ export function convertAction(
         break;
       }
       if (config?.target === 'openapi-3.0') {
-        errors = addError(
-          errors,
-          'The "lt_value" action is not supported for OpenAPI 3.0.'
-        );
+        const requirement = valibotAction.requirement as number;
+        if (
+          !Number.isFinite(jsonSchema.maximum) ||
+          requirement <= jsonSchema.maximum!
+        ) {
+          jsonSchema.maximum = requirement;
+          jsonSchema.exclusiveMaximum = true;
+        }
         break;
       }
       jsonSchema.exclusiveMaximum = getUpperBound(
-        jsonSchema.exclusiveMaximum,
+        typeof jsonSchema.exclusiveMaximum === 'number'
+          ? jsonSchema.exclusiveMaximum
+          : undefined,
         valibotAction.requirement as number
       );
       break;
@@ -605,6 +620,17 @@ export function convertAction(
           errors,
           'The requirement of the "max_value" action is not JSON compatible.'
         );
+        break;
+      }
+      if (config?.target === 'openapi-3.0') {
+        const requirement = valibotAction.requirement as number;
+        if (
+          !Number.isFinite(jsonSchema.maximum) ||
+          requirement < jsonSchema.maximum!
+        ) {
+          jsonSchema.maximum = requirement;
+          delete jsonSchema.exclusiveMaximum;
+        }
         break;
       }
       jsonSchema.maximum = getUpperBound(
@@ -714,6 +740,17 @@ export function convertAction(
         );
         break;
       }
+      if (config?.target === 'openapi-3.0') {
+        const requirement = valibotAction.requirement as number;
+        if (
+          !Number.isFinite(jsonSchema.minimum) ||
+          requirement > jsonSchema.minimum!
+        ) {
+          jsonSchema.minimum = requirement;
+          delete jsonSchema.exclusiveMinimum;
+        }
+        break;
+      }
       jsonSchema.minimum = getLowerBound(
         jsonSchema.minimum,
         valibotAction.requirement as number
@@ -722,7 +759,39 @@ export function convertAction(
     }
 
     case 'multiple_of': {
-      jsonSchema.multipleOf = valibotAction.requirement;
+      if (
+        typeof valibotAction.requirement !== 'number' ||
+        !Number.isFinite(valibotAction.requirement) ||
+        valibotAction.requirement <= 0
+      ) {
+        errors = addError(
+          errors,
+          'The requirement of the "multiple_of" action must be a finite positive number.'
+        );
+        break;
+      }
+      if (jsonSchema.multipleOf === undefined) {
+        jsonSchema.multipleOf = valibotAction.requirement;
+      } else if (
+        jsonSchema.multipleOf !== valibotAction.requirement &&
+        !jsonSchema.allOf?.some((item) => {
+          if (typeof item !== 'object') {
+            return false;
+          }
+          // Reference siblings can be ignored, so only match standalone constraints.
+          const keys = Object.keys(item);
+          return (
+            keys.length === 1 &&
+            keys[0] === 'multipleOf' &&
+            item.multipleOf === valibotAction.requirement
+          );
+        })
+      ) {
+        jsonSchema.allOf = [
+          ...(jsonSchema.allOf ?? []),
+          { multipleOf: valibotAction.requirement },
+        ];
+      }
       break;
     }
 
@@ -774,24 +843,6 @@ export function convertAction(
       break;
     }
 
-    case 'regex': {
-      if (valibotAction.requirement.flags) {
-        errors = addError(
-          errors,
-          'RegExp flags are not supported by JSON Schema.'
-        );
-      }
-      if (jsonSchema.pattern) {
-        errors = addError(
-          errors,
-          `The "${valibotAction.type}" action is not supported in combination with another regex action.`
-        );
-      } else {
-        jsonSchema.pattern = valibotAction.requirement.source;
-      }
-      break;
-    }
-
     case 'rfc_time': {
       jsonSchema.format = 'time';
       break;
@@ -799,25 +850,30 @@ export function convertAction(
 
     case 'safe_integer': {
       jsonSchema.type = 'integer';
-      jsonSchema.minimum = getLowerBound(
-        jsonSchema.minimum,
-        Number.MIN_SAFE_INTEGER
-      );
-      jsonSchema.maximum = getUpperBound(
-        jsonSchema.maximum,
-        Number.MAX_SAFE_INTEGER
-      );
-      break;
-    }
-
-    case 'starts_with': {
-      if (jsonSchema.pattern) {
-        errors = addError(
-          errors,
-          `The "${valibotAction.type}" action is not supported in combination with another regex action.`
-        );
+      if (config?.target === 'openapi-3.0') {
+        if (
+          !Number.isFinite(jsonSchema.minimum) ||
+          Number.MIN_SAFE_INTEGER > jsonSchema.minimum!
+        ) {
+          jsonSchema.minimum = Number.MIN_SAFE_INTEGER;
+          delete jsonSchema.exclusiveMinimum;
+        }
+        if (
+          !Number.isFinite(jsonSchema.maximum) ||
+          Number.MAX_SAFE_INTEGER < jsonSchema.maximum!
+        ) {
+          jsonSchema.maximum = Number.MAX_SAFE_INTEGER;
+          delete jsonSchema.exclusiveMaximum;
+        }
       } else {
-        jsonSchema.pattern = `^${escapeRegExp(valibotAction.requirement)}`;
+        jsonSchema.minimum = getLowerBound(
+          jsonSchema.minimum,
+          Number.MIN_SAFE_INTEGER
+        );
+        jsonSchema.maximum = getUpperBound(
+          jsonSchema.maximum,
+          Number.MAX_SAFE_INTEGER
+        );
       }
       break;
     }

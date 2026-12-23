@@ -4,7 +4,12 @@ import type {
   ConversionContext,
   JsonSchema,
 } from '../../types/index.ts';
-import { addError, handleError, isJsonConstValue } from '../../utils/index.ts';
+import {
+  addError,
+  getJsonDefault,
+  handleError,
+  isJsonConstValue,
+} from '../../utils/index.ts';
 import { convertAction } from '../convertAction/index.ts';
 
 /**
@@ -189,8 +194,10 @@ export function convertSchema(
           (item) =>
             item.kind === 'schema' ||
             (item.kind === 'transformation' &&
-              (item.type === 'find_item' ||
+              (item.type === 'filter_items' ||
+                item.type === 'find_item' ||
                 item.type === 'map_items' ||
+                item.type === 'normalize' ||
                 item.type === 'parse_boolean' ||
                 item.type === 'parse_json' ||
                 item.type === 'raw_transform' ||
@@ -198,10 +205,21 @@ export function convertSchema(
                 item.type === 'stringify_json' ||
                 item.type === 'to_bigint' ||
                 item.type === 'to_boolean' ||
+                item.type === 'to_camel_case' ||
                 item.type === 'to_date' ||
+                item.type === 'to_kebab_case' ||
+                item.type === 'to_lower_case' ||
+                item.type === 'to_max_value' ||
+                item.type === 'to_min_value' ||
                 item.type === 'to_number' ||
+                item.type === 'to_pascal_case' ||
+                item.type === 'to_snake_case' ||
                 item.type === 'to_string' ||
-                item.type === 'transform'))
+                item.type === 'to_upper_case' ||
+                item.type === 'transform' ||
+                item.type === 'trim' ||
+                item.type === 'trim_end' ||
+                item.type === 'trim_start'))
         );
       if (inputStopIndex !== -1) {
         stopIndex = inputStopIndex;
@@ -307,11 +325,49 @@ export function convertSchema(
     case 'strict_tuple': {
       jsonSchema.type = 'array';
 
+      // Get minimum number of items
+      // Hint: Optional items at the end of a tuple can be omitted
+      let minItems = valibotSchema.items.length;
+      while (
+        minItems > 0 &&
+        (valibotSchema.items[minItems - 1].type === 'optional' ||
+          valibotSchema.items[minItems - 1].type === 'nullish')
+      ) {
+        minItems--;
+      }
+
+      // Avoid emitting empty items, prefixItems, or anyOf arrays for empty tuples
+      if (!valibotSchema.items.length) {
+        if (valibotSchema.type === 'tuple_with_rest') {
+          jsonSchema.items = convertSchema(
+            {},
+            valibotSchema.rest as SchemaOrPipe,
+            config,
+            context
+          );
+        } else if (config?.target === 'openapi-3.0') {
+          jsonSchema.items = {};
+          if (
+            valibotSchema.type === 'strict_tuple' ||
+            valibotSchema.type === 'tuple'
+          ) {
+            jsonSchema.maxItems = 0;
+          }
+        } else if (valibotSchema.type === 'strict_tuple') {
+          if (config?.target === 'draft-2020-12') {
+            jsonSchema.items = false;
+          } else {
+            jsonSchema.maxItems = 0;
+          }
+        }
+        break;
+      }
+
       // If target is OpenAPI 3.0
       if (config?.target === 'openapi-3.0') {
         // Uses anyOf pattern with minItems/maxItems
         jsonSchema.items = { anyOf: [] };
-        jsonSchema.minItems = valibotSchema.items.length;
+        jsonSchema.minItems = minItems;
         for (const item of valibotSchema.items) {
           // @ts-expect-error
           jsonSchema.items.anyOf.push(
@@ -331,11 +387,8 @@ export function convertSchema(
             )
           );
 
-          // Set maxItems for tuples with fixed length
-        } else if (
-          valibotSchema.type === 'strict_tuple' ||
-          valibotSchema.type === 'tuple'
-        ) {
+          // Set maxItems for strict tuples
+        } else if (valibotSchema.type === 'strict_tuple') {
           jsonSchema.maxItems = valibotSchema.items.length;
         }
 
@@ -343,7 +396,7 @@ export function convertSchema(
       } else if (config?.target === 'draft-2020-12') {
         // Use prefixItems for draft-2020-12
         jsonSchema.prefixItems = [];
-        jsonSchema.minItems = valibotSchema.items.length;
+        jsonSchema.minItems = minItems;
         for (const item of valibotSchema.items) {
           jsonSchema.prefixItems.push(
             convertSchema({}, item as SchemaOrPipe, config, context)
@@ -366,7 +419,7 @@ export function convertSchema(
       } else {
         // Use items array for draft-07
         jsonSchema.items = [];
-        jsonSchema.minItems = valibotSchema.items.length;
+        jsonSchema.minItems = minItems;
         for (const item of valibotSchema.items) {
           jsonSchema.items.push(
             convertSchema({}, item as SchemaOrPipe, config, context)
@@ -410,6 +463,12 @@ export function convertSchema(
         }
       }
 
+      // Omit empty required array because OpenAPI 3.0 requires at least one
+      // item (JSON Schema Draft-04)
+      if (config?.target === 'openapi-3.0' && !jsonSchema.required.length) {
+        delete jsonSchema.required;
+      }
+
       // Add additional properties depending on schema type
       if (valibotSchema.type === 'object_with_rest') {
         jsonSchema.additionalProperties = convertSchema(
@@ -432,7 +491,10 @@ export function convertSchema(
           'The "record" schema with a schema for the key that contains a "pipe" cannot be converted to JSON Schema.'
         );
       }
-      if (valibotSchema.key.type !== 'string') {
+      if (
+        valibotSchema.key.type !== 'string' &&
+        valibotSchema.key.type !== 'picklist'
+      ) {
         errors = addError(
           errors,
           `The "record" schema with the "${valibotSchema.key.type}" schema for the key cannot be converted to JSON Schema.`
@@ -487,23 +549,36 @@ export function convertSchema(
 
         // Otherwise, use union of wrapped schema and null
       } else {
+        const wrappedSchema = convertSchema(
+          {},
+          valibotSchema.wrapped as SchemaOrPipe,
+          config,
+          context
+        );
+        // Hint: The default value of the wrapped schema does not apply if it
+        // is overridden, so we remove it to not emit two default values
+        if (valibotSchema.default !== undefined) {
+          delete wrappedSchema.default;
+        }
         jsonSchema.anyOf = [
-          convertSchema(
-            {},
-            valibotSchema.wrapped as SchemaOrPipe,
-            config,
-            context
-          ),
+          ...(wrappedSchema.anyOf !== undefined &&
+          Object.keys(wrappedSchema).length === 1
+            ? wrappedSchema.anyOf
+            : [wrappedSchema]),
           { type: 'null' },
         ];
       }
 
       // Add default value to JSON Schema, if available
       if (valibotSchema.default !== undefined) {
-        jsonSchema.default =
-          typeof valibotSchema.default === 'function'
-            ? valibotSchema.default()
-            : valibotSchema.default;
+        const defaultValue = getJsonDefault(valibotSchema, config);
+        if (defaultValue !== undefined) {
+          jsonSchema.default = defaultValue;
+        } else {
+          // Hint: The default value of the wrapped schema does not apply if it
+          // is overridden, even if the new default value cannot be converted
+          delete jsonSchema.default;
+        }
       }
 
       break;
@@ -522,10 +597,14 @@ export function convertSchema(
 
       // Add default value to JSON Schema, if available
       if (valibotSchema.default !== undefined) {
-        jsonSchema.default =
-          typeof valibotSchema.default === 'function'
-            ? valibotSchema.default()
-            : valibotSchema.default;
+        const defaultValue = getJsonDefault(valibotSchema, config);
+        if (defaultValue !== undefined) {
+          jsonSchema.default = defaultValue;
+        } else {
+          // Hint: The default value of the wrapped schema does not apply if it
+          // is overridden, even if the new default value cannot be converted
+          delete jsonSchema.default;
+        }
       }
 
       break;
@@ -551,6 +630,11 @@ export function convertSchema(
     case 'enum':
     case 'picklist': {
       const options = valibotSchema.options;
+      if (options.length === 0) {
+        jsonSchema.type = 'string';
+        jsonSchema.not = {};
+        break;
+      }
       if (
         !options.every(
           (option) =>
@@ -577,23 +661,41 @@ export function convertSchema(
     }
 
     case 'union': {
+      jsonSchema.anyOf = valibotSchema.options.flatMap((option) => {
+        const optionSchema = convertSchema(
+          {},
+          option as SchemaOrPipe,
+          config,
+          context
+        );
+        return optionSchema.anyOf !== undefined &&
+          Object.keys(optionSchema).length === 1
+          ? optionSchema.anyOf
+          : optionSchema;
+      });
+      break;
+    }
+
+    case 'variant': {
       jsonSchema.anyOf = valibotSchema.options.map((option) =>
         convertSchema({}, option as SchemaOrPipe, config, context)
       );
       break;
     }
 
-    case 'variant': {
-      jsonSchema.oneOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
-      break;
-    }
-
     case 'intersect': {
-      jsonSchema.allOf = valibotSchema.options.map((option) =>
-        convertSchema({}, option as SchemaOrPipe, config, context)
-      );
+      jsonSchema.allOf = valibotSchema.options.flatMap((option) => {
+        const optionSchema = convertSchema(
+          {},
+          option as SchemaOrPipe,
+          config,
+          context
+        );
+        return optionSchema.allOf !== undefined &&
+          Object.keys(optionSchema).length === 1
+          ? optionSchema.allOf
+          : optionSchema;
+      });
       break;
     }
 

@@ -7,10 +7,16 @@ All notable changes to the library will be documented in this file.
 - Add support for `isoDateTimeSecond` action (pull request #1792)
 - Fix `isoDateTime` and `isoTime` actions to convert to a `pattern` instead of the `date-time` and `time` formats, which require seconds and a time zone (pull request #1792)
 - Add support for `rfcTime` action (pull request #1832)
+- Fix `multipleOf` action to require a finite positive number and skip invalid requirements in `warn` and `ignore` error modes (pull request #1858)
+- Fix `typeMode: 'output'` to convert the default value of `exactOptional`, `nullable`, `nullish`, `optional` and `undefinedable` through the wrapped schema instead of emitting the input value (pull request #1862)
+- Add support for multiple `pattern` constraints in string pipelines by grouping them in `allOf` (pull request #1852)
+- Fix empty `required` array of object schemas for `openapi-3.0` target by omitting it (pull request #1860)
+- Fix `typeMode: 'input'` to stop the conversion before `filterItems`, `normalize`, `toCamelCase`, `toKebabCase`, `toLowerCase`, `toMaxValue`, `toMinValue`, `toPascalCase`, `toSnakeCase`, `toUpperCase`, `trim`, `trimEnd` and `trimStart` actions (pull request #1857)
 
 ## v1.8.1 (December 04, 2026)
 
 - Fix `typeMode: 'input'` to stop the conversion before `parseBoolean` and `mapItems` actions (pull request #1751)
+- Fix `tuple` schema to allow additional items for the `openapi-3.0` target, as Valibot accepts and strips them (pull request #1783)
 
 ## v1.8.0 (September 11, 2026)
 

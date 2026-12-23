@@ -218,6 +218,18 @@ describe('convertAction', () => {
     });
   });
 
+  test('should convert ip action', () => {
+    expect(convertAction({}, v.ip<string>(), undefined)).toStrictEqual({
+      pattern: v.IP_REGEX.source,
+    });
+    expect(
+      convertAction({ type: 'string' }, v.ip<string>(), undefined)
+    ).toStrictEqual({
+      type: 'string',
+      pattern: v.IP_REGEX.source,
+    });
+  });
+
   test('should convert ksuid action', () => {
     expect(convertAction({}, v.ksuid<string>(), undefined)).toStrictEqual({
       pattern: v.KSUID_REGEX.source,
@@ -380,19 +392,6 @@ describe('convertAction', () => {
       type: 'string',
       pattern: '\\.com$',
     });
-  });
-
-  test('should throw error for pattern action with existing pattern', () => {
-    const jsonSchema = convertAction(
-      { type: 'string' },
-      v.startsWith<string, 'pre'>('pre'),
-      undefined
-    );
-    const error =
-      'The "ends_with" action is not supported in combination with another regex action.';
-    expect(() =>
-      convertAction(jsonSchema, v.endsWith<string, 'suf'>('suf'), undefined)
-    ).toThrowError(error);
   });
 
   test('should convert empty action for strings', () => {
@@ -562,13 +561,89 @@ describe('convertAction', () => {
     ).toStrictEqual({ type: 'string' });
   });
 
-  test('should throw error for gt value action with openapi-3.0', () => {
-    const error = 'The "gt_value" action is not supported for OpenAPI 3.0.';
-    expect(() =>
+  test('should convert gt value action for openapi-3.0', () => {
+    expect(
       convertAction({ type: 'number' }, v.gtValue<v.ValueInput, 3>(3), {
         target: 'openapi-3.0',
       })
-    ).toThrowError(error);
+    ).toStrictEqual({
+      type: 'number',
+      minimum: 3,
+      exclusiveMinimum: true,
+    });
+
+    // Tighter min_value wins over looser gt_value
+    expect(
+      convertAction(
+        { type: 'number', minimum: 0, exclusiveMinimum: true },
+        v.minValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      minimum: 5,
+    });
+
+    expect(
+      convertAction(
+        { type: 'number', minimum: 5 },
+        v.gtValue<v.ValueInput, 0>(0),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      minimum: 5,
+    });
+
+    // Tighter gt_value wins over looser min_value
+    expect(
+      convertAction(
+        { type: 'number', minimum: 5, exclusiveMinimum: true },
+        v.minValue<v.ValueInput, 0>(0),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      minimum: 5,
+      exclusiveMinimum: true,
+    });
+
+    expect(
+      convertAction(
+        { type: 'number', minimum: 0 },
+        v.gtValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      minimum: 5,
+      exclusiveMinimum: true,
+    });
+
+    // Tie favors exclusive bound regardless of order
+    expect(
+      convertAction(
+        { type: 'number', minimum: 5, exclusiveMinimum: true },
+        v.minValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      minimum: 5,
+      exclusiveMinimum: true,
+    });
+
+    expect(
+      convertAction(
+        { type: 'number', minimum: 5 },
+        v.gtValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      minimum: 5,
+      exclusiveMinimum: true,
+    });
   });
 
   test('should convert includes action', () => {
@@ -597,20 +672,47 @@ describe('convertAction', () => {
     });
   });
 
-  test('should warn error for pattern action with existing pattern', () => {
-    expect(
-      convertAction(
-        { type: 'string', pattern: '^pre' },
-        v.includes<string, 'foo'>('foo'),
-        { errorMode: 'warn' }
-      )
-    ).toStrictEqual({
-      type: 'string',
-      pattern: '^pre',
-    });
-    expect(console.warn).toHaveBeenLastCalledWith(
-      'The "includes" action is not supported in combination with another regex action.'
+  test('should append patterns to existing allOf entries without warnings', () => {
+    vi.mocked(console.warn).mockClear();
+    const config = { errorMode: 'warn' } as const;
+    const single = convertAction(
+      { type: 'string', allOf: [{ minLength: 8 }] },
+      v.regex<string>(/^12/),
+      config
     );
+    expect(single).toStrictEqual({
+      type: 'string',
+      pattern: '^12',
+      allOf: [{ minLength: 8 }],
+    });
+    const pair = convertAction(
+      single,
+      v.includes<string, ':30'>(':30'),
+      config
+    );
+    const result = convertAction(pair, v.isoTimeSecond<string>(), config);
+    expect(result.type).toBe('string');
+    expect(result).not.toHaveProperty('pattern');
+    expect(result.allOf).toHaveLength(4);
+    expect(result.allOf).toContainEqual({ minLength: 8 });
+    expect(result.allOf).toContainEqual({ pattern: '^12' });
+    expect(result.allOf).toContainEqual({ pattern: ':30' });
+    expect(result.allOf).toContainEqual({
+      pattern: v.ISO_TIME_SECOND_REGEX.source,
+    });
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  test('should keep an existing empty pattern when adding a regex', () => {
+    for (const schema of [{ pattern: '' }, { allOf: [{ pattern: '' }] }]) {
+      const result = convertAction(schema, v.regex<string>(/foo/), {
+        errorMode: 'ignore',
+      });
+      expect(result).not.toHaveProperty('pattern');
+      expect(result.allOf).toHaveLength(2);
+      expect(result.allOf).toContainEqual({ pattern: '' });
+      expect(result.allOf).toContainEqual({ pattern: 'foo' });
+    }
   });
 
   test('should convert integer action', () => {
@@ -813,13 +915,108 @@ describe('convertAction', () => {
     ).toStrictEqual({ type: 'string' });
   });
 
-  test('should throw error for lt value action with openapi-3.0', () => {
-    const error = 'The "lt_value" action is not supported for OpenAPI 3.0.';
-    expect(() =>
+  test('should convert lt value action for openapi-3.0', () => {
+    expect(
       convertAction({ type: 'number' }, v.ltValue<v.ValueInput, 10>(10), {
         target: 'openapi-3.0',
       })
-    ).toThrowError(error);
+    ).toStrictEqual({
+      type: 'number',
+      maximum: 10,
+      exclusiveMaximum: true,
+    });
+
+    // Tighter max_value wins over looser lt_value
+    expect(
+      convertAction(
+        { type: 'number', maximum: 10, exclusiveMaximum: true },
+        v.maxValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      maximum: 5,
+    });
+
+    expect(
+      convertAction(
+        { type: 'number', maximum: 5 },
+        v.ltValue<v.ValueInput, 10>(10),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      maximum: 5,
+    });
+
+    // Tighter lt_value wins over looser max_value
+    expect(
+      convertAction(
+        { type: 'number', maximum: 5, exclusiveMaximum: true },
+        v.maxValue<v.ValueInput, 10>(10),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      maximum: 5,
+      exclusiveMaximum: true,
+    });
+
+    expect(
+      convertAction(
+        { type: 'number', maximum: 10 },
+        v.ltValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      maximum: 5,
+      exclusiveMaximum: true,
+    });
+
+    // Tie favors exclusive bound regardless of order
+    expect(
+      convertAction(
+        { type: 'number', maximum: 5, exclusiveMaximum: true },
+        v.maxValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      maximum: 5,
+      exclusiveMaximum: true,
+    });
+
+    expect(
+      convertAction(
+        { type: 'number', maximum: 5 },
+        v.ltValue<v.ValueInput, 5>(5),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'number',
+      maximum: 5,
+      exclusiveMaximum: true,
+    });
+
+    // safe_integer clears stale exclusivity when it tightens a bound
+    expect(
+      convertAction(
+        {
+          type: 'number',
+          minimum: -1e16,
+          exclusiveMinimum: true,
+          maximum: 1e16,
+          exclusiveMaximum: true,
+        },
+        v.safeInteger<number>(),
+        { target: 'openapi-3.0' }
+      )
+    ).toStrictEqual({
+      type: 'integer',
+      minimum: Number.MIN_SAFE_INTEGER,
+      maximum: Number.MAX_SAFE_INTEGER,
+    });
   });
 
   test('should convert max entries action', () => {
@@ -1217,6 +1414,129 @@ describe('convertAction', () => {
     });
   });
 
+  test('should preserve an existing multiple of restriction', () => {
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2 },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [{ multipleOf: 3 }],
+    });
+  });
+
+  test('should preserve existing all of restrictions for multiple of', () => {
+    const allOf = [{ minimum: 0 }, false];
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [{ minimum: 0 }, false, { multipleOf: 3 }],
+    });
+    expect(allOf).toStrictEqual([{ minimum: 0 }, false]);
+  });
+
+  test('should keep identical multiple of restrictions compact', () => {
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 5 },
+        v.multipleOf<number, 5>(5),
+        undefined
+      )
+    ).toStrictEqual({ type: 'number', multipleOf: 5 });
+  });
+
+  test('should keep repeated all of multiple of restrictions compact', () => {
+    const allOf = [{ minimum: 0 }, false, { multipleOf: 3 }];
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({ type: 'number', multipleOf: 2, allOf });
+    expect(allOf).toStrictEqual([{ minimum: 0 }, false, { multipleOf: 3 }]);
+  });
+
+  test('should not deduplicate multiple of beside a reference', () => {
+    const reference = { $ref: '#/$defs/number', multipleOf: 3 };
+    expect(
+      convertAction(
+        { type: 'number', multipleOf: 2, allOf: [reference] },
+        v.multipleOf<number, 3>(3),
+        undefined
+      )
+    ).toStrictEqual({
+      type: 'number',
+      multipleOf: 2,
+      allOf: [reference, { multipleOf: 3 }],
+    });
+  });
+
+  test('should throw error for multiple of action with invalid requirement', () => {
+    const error =
+      'The requirement of the "multiple_of" action must be a finite positive number.';
+    for (const requirement of [0, -0, -2, NaN, Infinity, -Infinity]) {
+      expect(() =>
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          undefined
+        )
+      ).toThrowError(error);
+      expect(() =>
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          { errorMode: 'throw' }
+        )
+      ).toThrowError(error);
+    }
+    expect(() =>
+      // @ts-expect-error
+      convertAction({}, v.multipleOf(2n), undefined)
+    ).toThrowError(error);
+  });
+
+  test('should warn error for multiple of action with invalid requirement', () => {
+    const error =
+      'The requirement of the "multiple_of" action must be a finite positive number.';
+    for (const requirement of [0, -2, NaN, Infinity]) {
+      vi.mocked(console.warn).mockClear();
+      expect(
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          { errorMode: 'warn' }
+        )
+      ).toStrictEqual({ type: 'number' });
+      expect(console.warn).toHaveBeenCalledExactlyOnceWith(error);
+    }
+  });
+
+  test('should ignore error for multiple of action with invalid requirement', () => {
+    for (const requirement of [0, -2, NaN, Infinity]) {
+      expect(
+        convertAction(
+          { type: 'number' },
+          v.multipleOf<number, number>(requirement),
+          { errorMode: 'ignore' }
+        )
+      ).toStrictEqual({ type: 'number' });
+    }
+    expect(
+      // @ts-expect-error
+      convertAction({}, v.multipleOf(2n), { errorMode: 'ignore' })
+    ).toStrictEqual({});
+  });
   test('should convert non empty action for strings', () => {
     expect(
       convertAction({ type: 'string' }, v.nonEmpty(), undefined)
@@ -1453,10 +1773,10 @@ describe('convertAction', () => {
   test('should throw error for unsupported regex action', () => {
     const action = v.regex<string>(/[a-z]/im);
     const error = 'RegExp flags are not supported by JSON Schema.';
-    expect(() => convertAction({}, action, undefined)).toThrowError(error);
+    expect(() => convertAction({}, action, undefined)).toThrow(error);
     expect(() =>
-      convertAction({}, action, { errorMode: 'throw' })
-    ).toThrowError(error);
+      convertAction({ pattern: '^a' }, action, { errorMode: 'throw' })
+    ).toThrow(error);
   });
 
   test('should warn error for unsupported regex action', () => {

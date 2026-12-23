@@ -22,7 +22,7 @@ export const CUID2_REGEX: RegExp = /^[a-z][\da-z]*$/u;
  * [Decimal](https://en.wikipedia.org/wiki/Decimal) regex.
  */
 // eslint-disable-next-line redos-detector/no-unsafe-regex -- false positive
-export const DECIMAL_REGEX: RegExp = /^[+-]?(?:\d*\.)?\d+$/u;
+export const DECIMAL_REGEX: RegExp = /^[+-]?(?:\d*\.)?\d+(?:[eE][+-]?\d+)?$/u;
 
 /**
  * [Digits](https://en.wikipedia.org/wiki/Numerical_digit) regex.
@@ -46,7 +46,7 @@ export const DOMAIN_REGEX: RegExp =
  */
 export const EMAIL_REGEX: RegExp =
   // eslint-disable-next-line redos-detector/no-unsafe-regex -- false positive: separators cannot match the adjacent character classes
-  /^[\w+-]+(?:\.[\w+-]+)*@[\da-zA-Z]+(?:[.-][\da-zA-Z]+)*\.[a-zA-Z]{2,}$/u;
+  /^[\w+=-]+(?:\.[\w+=-]+)*@[\da-zA-Z]+(?:[.-][\da-zA-Z]+)*\.[a-zA-Z]{2,}$/u;
 
 /**
  * Emoji regex from [emoji-regex-xs](https://github.com/slevithan/emoji-regex-xs) v1.0.0 (MIT license).
